@@ -1,5 +1,4 @@
-import { getSetting, updateSetting } from '../service/setting.service';
-import { ISetting } from '../model/setting.model';
+import { getSetting, settings } from '../service/setting.service';
 import { asyncHandler } from '../../../shared/http/async-handler';
 import { ok } from '../../../shared/http/respond';
 import { notFound } from '../../../shared/http/http-error';
@@ -10,7 +9,9 @@ const getAppSetting = asyncHandler(async (_req, res) => {
 });
 
 const updateAppSetting = asyncHandler(async (req, res) => {
-    const updated = await updateSetting(req.body as SettingBody as unknown as ISetting);
+    const { _id, ...fields } = req.body as SettingBody;
+
+    const updated = await settings.update(_id, fields);
     if (!updated) throw notFound('Configuración no encontrada');
 
     ok(res, updated);

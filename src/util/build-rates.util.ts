@@ -1,46 +1,76 @@
-const roundToThousands = (value: number) => {
-    return Math.round(value / 1000) * 1000;
-};
+import { HourBreakdown } from '../shared/models/hour-break-down.model';
+import { WorkParams } from './build-work-params.util';
 
-// The transport allowance is NOT computed here. It belongs to a (employee, day)
-// pair, not to a single hour record, so it is resolved per day when the event is
-// rolled up (see transport-allowance.util.ts). This function only prices worked
-// hours. `hasHour` is still destructured off so a client-sent value never
-// reaches the document.
-export const buildRates = (hourUpdated: any, getTotalDays: any, workParams: any) => {
-    const { hasHour: _hasHour, ...rest } = hourUpdated;
+/** Cada valor en COP se redondea al millar más cercano. */
+const ROUNDING_COP = 1000;
+
+const roundToThousands = (value: number) => Math.round(value / ROUNDING_COP) * ROUNDING_COP;
+
+/** Horas y valores por categoría que se guardan en un registro de Hour. */
+export interface RatedHourFields {
+    hrsOrd: number;
+    valHrsOrd: number;
+    hrsExtDia: number;
+    valExtDia: number;
+    hrsNoc: number;
+    valHrsNoc: number;
+    hrsExtNoc: number;
+    valExtNoc: number;
+    hrsDomDia: number;
+    valDomDia: number;
+    hrsExtDomDia: number;
+    valExtDomDia: number;
+    hrsDomNoc: number;
+    valDomNoc: number;
+    hrsExtDomNoc: number;
+    valExtDomNoc: number;
+    auxiliaryTrasport: number;
+    total: number;
+}
+
+/**
+ * Valora un desglose de horas: cada cubo es `horas × valorHora × multiplicador`,
+ * redondeado al millar, y `total` es la suma sin redondear redondeada una vez.
+ *
+ * El auxilio de transporte NO se calcula aquí: pertenece al par (empleado, día) y
+ * se resuelve al liquidar (transport-allowance.util.ts). Se fuerza a 0 para que
+ * ningún valor enviado por el cliente llegue al documento.
+ */
+export const buildRates = <T extends { hourPrice: number }>(hour: T, breakdown: HourBreakdown, workParams: WorkParams): T & RatedHourFields => {
+    const { hourPrice } = hour;
+    const { rates } = workParams;
+
+    const value = (hours: number, rate: number) => roundToThousands(hours * hourPrice * rate);
 
     return {
-        ...rest,
-        hrsOrd: getTotalDays.ordinaryDayHours,
-        valHrsOrd: roundToThousands(getTotalDays.ordinaryDayHours * rest.hourPrice),
-        hrsExtDia: getTotalDays.extraDayHours,
-        valExtDia: roundToThousands(getTotalDays.extraDayHours * rest.hourPrice * workParams.rates.extraDay),
-        hrsNoc: getTotalDays.ordinaryNightHours,
-        valHrsNoc: roundToThousands(getTotalDays.ordinaryNightHours * rest.hourPrice * workParams.rates.ordinaryNight),
-        hrsExtNoc: getTotalDays.extraNightHours,
-        valExtNoc: roundToThousands(getTotalDays.extraNightHours * rest.hourPrice * workParams.rates.extraNight),
-        hrsDomDia: getTotalDays.sundayDayHours,
-        valDomDia: roundToThousands(getTotalDays.sundayDayHours * rest.hourPrice * workParams.rates.sundayDay),
-        hrsExtDomDia: getTotalDays.extraSundayDayHours,
-        valExtDomDia: roundToThousands(getTotalDays.extraSundayDayHours * rest.hourPrice * workParams.rates.extraSundayDay),
-        hrsDomNoc: getTotalDays.sundayNightHours,
-        valDomNoc: roundToThousands(getTotalDays.sundayNightHours * rest.hourPrice * workParams.rates.sundayNight),
-        hrsExtDomNoc: getTotalDays.extraSundayNightHours,
-        valExtDomNoc: roundToThousands(getTotalDays.extraSundayNightHours * rest.hourPrice * workParams.rates.extraSundayNight),
-        // Explicit 0 so an auxiliaryTrasport sent in the request body cannot survive
-        // the `...rest` spread above.
+        ...hour,
+        hrsOrd: breakdown.ordinaryDayHours,
+        valHrsOrd: value(breakdown.ordinaryDayHours, rates.ordinary),
+        hrsExtDia: breakdown.extraDayHours,
+        valExtDia: value(breakdown.extraDayHours, rates.extraDay),
+        hrsNoc: breakdown.ordinaryNightHours,
+        valHrsNoc: value(breakdown.ordinaryNightHours, rates.ordinaryNight),
+        hrsExtNoc: breakdown.extraNightHours,
+        valExtNoc: value(breakdown.extraNightHours, rates.extraNight),
+        hrsDomDia: breakdown.sundayDayHours,
+        valDomDia: value(breakdown.sundayDayHours, rates.sundayDay),
+        hrsExtDomDia: breakdown.extraSundayDayHours,
+        valExtDomDia: value(breakdown.extraSundayDayHours, rates.extraSundayDay),
+        hrsDomNoc: breakdown.sundayNightHours,
+        valDomNoc: value(breakdown.sundayNightHours, rates.sundayNight),
+        hrsExtDomNoc: breakdown.extraSundayNightHours,
+        valExtDomNoc: value(breakdown.extraSundayNightHours, rates.extraSundayNight),
         auxiliaryTrasport: 0,
         total: roundToThousands(
-            rest.hourPrice *
-                (getTotalDays.ordinaryDayHours +
-                    getTotalDays.extraDayHours * workParams.rates.extraDay +
-                    getTotalDays.ordinaryNightHours * workParams.rates.ordinaryNight +
-                    getTotalDays.extraNightHours * workParams.rates.extraNight +
-                    getTotalDays.sundayDayHours * workParams.rates.sundayDay +
-                    getTotalDays.sundayNightHours * workParams.rates.sundayNight +
-                    getTotalDays.extraSundayDayHours * workParams.rates.extraSundayDay +
-                    getTotalDays.extraSundayNightHours * workParams.rates.extraSundayNight)
+            hourPrice *
+                (breakdown.ordinaryDayHours * rates.ordinary +
+                    breakdown.extraDayHours * rates.extraDay +
+                    breakdown.ordinaryNightHours * rates.ordinaryNight +
+                    breakdown.extraNightHours * rates.extraNight +
+                    breakdown.sundayDayHours * rates.sundayDay +
+                    breakdown.sundayNightHours * rates.sundayNight +
+                    breakdown.extraSundayDayHours * rates.extraSundayDay +
+                    breakdown.extraSundayNightHours * rates.extraSundayNight)
         )
     };
 };

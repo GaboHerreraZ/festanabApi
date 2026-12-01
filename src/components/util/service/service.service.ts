@@ -1,23 +1,7 @@
-import { IService, Service } from '../model/service.model';
+import { Service } from '../model/service.model';
+import { createBaseService } from '../../../shared/base.service';
 
-const getAllServices = async () => {
-    return await Service.find().lean();
-};
+/** Catálogo de servicios que se le pueden cobrar a un empleado en un evento. */
+const serviceCatalog = createBaseService(Service);
 
-const addNewService = async (service: string, price: number, description: string) => {
-    const newService = new Service({ service, price, description });
-    return await newService.save();
-};
-
-const updateService = async (service: IService) => {
-    return await Service.findByIdAndUpdate(service._id, service, {
-        new: true,
-        runValidators: true
-    });
-};
-
-const deleteService = async (serviceId: string) => {
-    return await Service.findByIdAndDelete(serviceId);
-};
-
-export { getAllServices, updateService, addNewService, deleteService };
+export { serviceCatalog };

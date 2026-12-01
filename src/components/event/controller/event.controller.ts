@@ -1,23 +1,16 @@
-import mongoose, { Types } from 'mongoose';
-import { addNewEvent, getAllEvent, updateEvent, updateEventStatus, getEventId, getTotalsByEvent, createCustomerQuotes, getAllCustomerQuotes, deleteCustomerQuote, getCustomerQuoteById } from '../service/event.service';
-import { IEvent } from '../model/event.model';
-import { addNewEventDetail, getEventDetailByEventId } from '../service/event-detail.service';
-import { IEventDetail } from '../model/event-detail.model';
-import { getEmployeeWithRecords } from '../service/hour.service';
-import { replaceEventBilling, getEventBillingById, getEventBillingByEmployee } from '../service/event-billing.service';
-import { IEventBilling } from '../model/event-billing.model';
+import { events, getAllEvent, getTotalsByEvent } from '../service/event.service';
+import { cloneEvent, settleEvent } from '../service/event-settlement.service';
+import { createQuoteSnapshot, deleteQuote, getQuoteById as findQuoteById, getQuotesByEvent } from '../service/customer-quote.service';
+import { getEventBillingById, getEventBillingByEmployee } from '../service/event-billing.service';
 import { deleteEventCascade } from '../service/event-cascade.service';
 import { asyncHandler } from '../../../shared/http/async-handler';
 import { created, noContent, ok } from '../../../shared/http/respond';
 import { notFound } from '../../../shared/http/http-error';
 import { BillingParams, CustomerQuoteBody, EventBody, EventStatusBody, EventsQuery } from '../event.schema';
 
-const getEventById = asyncHandler(async (req, res) => {
-    const event = await getEventId(req.params.id);
-    if (!event) throw notFound('Evento no encontrado');
+const EVENT_NOT_FOUND = 'Evento no encontrado';
 
-    ok(res, event);
-});
+// ---------- Eventos ----------
 
 const getEvents = asyncHandler(async (req, res) => {
     const { status, search } = req.query as EventsQuery;
@@ -25,23 +18,24 @@ const getEvents = asyncHandler(async (req, res) => {
     ok(res, await getAllEvent(status, search));
 });
 
-const deleteEventById = asyncHandler(async (req, res) => {
-    const deleted = await deleteEventCascade(req.params.id);
-    if (!deleted) throw notFound('Evento no encontrado');
+const getEventById = asyncHandler(async (req, res) => {
+    const event = await events.findById(req.params.id);
+    if (!event) throw notFound(EVENT_NOT_FOUND);
 
-    noContent(res);
+    ok(res, event);
 });
 
 const addEditEvent = asyncHandler(async (req, res) => {
-    const { _id, description, owner, date, time, location, nit, customerId } = req.body as EventBody;
+    const { _id, customerId, ...fields } = req.body as EventBody;
 
     if (!_id) {
-        created(res, await addNewEvent(description, owner, date as Date, time as Date, location, nit, customerId as string));
+        created(res, await events.create({ ...fields, customerId }));
         return;
     }
 
-    const updated = await updateEvent({ _id, description, owner, date, time, location, nit } as unknown as IEvent);
-    if (!updated) throw notFound('Evento no encontrado');
+    // customerId no se cambia al editar; el estado solo cambia por update-status.
+    const updated = await events.update(_id, fields);
+    if (!updated) throw notFound(EVENT_NOT_FOUND);
 
     ok(res, updated);
 });
@@ -49,111 +43,67 @@ const addEditEvent = asyncHandler(async (req, res) => {
 const updateEventStatusById = asyncHandler(async (req, res) => {
     const { _id, status } = req.body as EventStatusBody;
 
-    const updated = await updateEventStatus(_id, status);
-    if (!updated) throw notFound('Evento no encontrado');
+    const updated = await events.update(_id, { status });
+    if (!updated) throw notFound(EVENT_NOT_FOUND);
 
     ok(res, updated);
 });
 
+const deleteEventById = asyncHandler(async (req, res) => {
+    const deleted = await deleteEventCascade(req.params.id);
+    if (!deleted) throw notFound(EVENT_NOT_FOUND);
+
+    noContent(res);
+});
+
 const getTotalsByEventId = asyncHandler(async (req, res) => {
     const totals = await getTotalsByEvent(req.params.eventId);
-    if (!totals._id) throw notFound('Evento no encontrado');
+    if (!totals._id) throw notFound(EVENT_NOT_FOUND);
 
     ok(res, totals);
 });
 
 const clone = asyncHandler(async (req, res) => {
-    const { eventId } = req.params;
+    const cloned = await cloneEvent(req.params.eventId);
+    if (!cloned) throw notFound(EVENT_NOT_FOUND);
 
-    const eventToClone = await getEventId(eventId);
-    if (!eventToClone) throw notFound('Evento no encontrado');
-
-    const newEvent: IEvent = await addNewEvent(eventToClone.description + ' (CLONE)', eventToClone.owner + ' (CLONE)', eventToClone.date, eventToClone.time, eventToClone.location + ' (CLONE)', eventToClone.nit, eventToClone.customerId.toString());
-
-    const eventDetail = await getEventDetailByEventId(eventId);
-
-    const newEventDetail = {
-        eventId: newEvent._id as Types.ObjectId,
-        section: eventDetail
-            ? eventDetail.section.map((section) => ({
-                  _id: new mongoose.Types.ObjectId(),
-                  name: section.name,
-                  description: section.description,
-                  type: section.type,
-                  items: section.items.map((item) => ({
-                      _id: new mongoose.Types.ObjectId(),
-                      name: item.name,
-                      description: item.description,
-                      quantity: item.quantity,
-                      rentalPrice: item.rentalPrice ? item.rentalPrice : 0,
-                      costPrice: item.costPrice ? item.costPrice : 0,
-                      done: false,
-                      disabled: item.disabled,
-                      owner: item.owner
-                  }))
-              }))
-            : []
-    } as IEventDetail;
-
-    const newEventCreated = await addNewEventDetail(newEventDetail);
-
-    created(res, newEventCreated.toObject());
+    created(res, cloned);
 });
+
+// ---------- Cotizaciones al cliente ----------
 
 const newCustomerQuote = asyncHandler(async (req, res) => {
     const { eventId } = req.body as CustomerQuoteBody;
 
-    const totals = await getTotalsByEvent(eventId);
-    if (!totals._id) throw notFound('Evento no encontrado');
+    const snapshot = await createQuoteSnapshot(eventId);
+    if (!snapshot) throw notFound(EVENT_NOT_FOUND);
 
-    const detail = await getEventDetailByEventId(eventId);
-
-    const { _id, ...rest } = totals;
-
-    const customerQuote = {
-        ...rest,
-        utility: rest.totalRentalPrice - rest.totalHourCost - rest.totalBillValue,
-        _id: new mongoose.Types.ObjectId(),
-        eventId: new mongoose.Types.ObjectId(eventId),
-        detail: {
-            eventId: detail.eventId,
-            section: detail.section
-        },
-        createdAt: new Date()
-    };
-
-    const quote = await createCustomerQuotes(customerQuote);
-
-    created(res, { ...customerQuote, _id: quote._id, detail });
+    created(res, snapshot);
 });
 
 const getCustomerQuotesByEventId = asyncHandler(async (req, res) => {
-    ok(res, await getAllCustomerQuotes(req.params.eventId));
+    ok(res, await getQuotesByEvent(req.params.eventId));
 });
 
 const deleteQuoteById = asyncHandler(async (req, res) => {
-    const deleted = await deleteCustomerQuote(req.params.id);
+    const deleted = await deleteQuote(req.params.id);
     if (!deleted) throw notFound('Cotización no encontrada');
 
     noContent(res);
 });
 
 const getQuoteById = asyncHandler(async (req, res) => {
-    const quote = await getCustomerQuoteById(req.params.id);
+    const quote = await findQuoteById(req.params.id);
     if (!quote) throw notFound('Cotización no encontrada');
 
     ok(res, quote);
 });
 
+// ---------- Liquidación ----------
+
 const setEventBilling = asyncHandler(async (req, res) => {
-    const { id } = req.params;
-
-    const event = await getEventId(id);
-    if (!event) throw notFound('Evento no encontrado');
-
-    const billing = await getEmployeeWithRecords(id);
-
-    await replaceEventBilling(id, { event: { ...event, billing } } as unknown as IEventBilling);
+    const billing = await settleEvent(req.params.id);
+    if (!billing) throw notFound(EVENT_NOT_FOUND);
 
     created(res, billing);
 });

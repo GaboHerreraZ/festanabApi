@@ -3,13 +3,11 @@ import { EventDetail } from '../model/event-detail.model';
 import { IEvent, Event } from '../model/event.model';
 import { Bill } from '../model/bill.model';
 import { Hour } from '../model/hour.model';
-import { CustomerQuote } from '../model/customer-quote.model';
 import { getEventTransportAllowance } from './hour.service';
 import { containsRegex } from '../../../util/escape-regex.util';
+import { createBaseService } from '../../../shared/base.service';
 
-const getEventId = async (eventId: string) => {
-    return await Event.findById(eventId).lean();
-};
+const events = createBaseService(Event);
 
 const getAllEvent = async (status?: string, search?: string) => {
     const query: FilterQuery<IEvent> = {};
@@ -24,46 +22,16 @@ const getAllEvent = async (status?: string, search?: string) => {
     return await Event.find(query).sort({ date: -1 }).lean();
 };
 
-const deleteEvent = async (eventId: string) => {
-    return await Event.findByIdAndDelete(eventId);
-};
-
-const addNewEvent = async (description: string, owner: string, date: Date, time: Date, location: string, nit: string, customerId: string) => {
-    const newEvent = new Event({
-        description,
-        owner,
-        date,
-        time,
-        location,
-        nit,
-        customerId
-    });
-    return await newEvent.save();
-};
-
-const updateEvent = async (event: IEvent) => {
-    return await Event.findByIdAndUpdate(event._id, event, {
-        new: true,
-        runValidators: true
-    });
-};
-
-const updateEventStatus = async (eventId: string, status: string) => {
-    return await Event.findByIdAndUpdate(
-        eventId,
-        { status },
-        {
-            new: true,
-            runValidators: true
-        }
-    );
-};
-
+/**
+ * Roll-up vivo (no snapshot) de un evento: alquiler y costo desde los ítems del
+ * detalle, gastos desde Bill y costo de horas desde Hour más el auxilio de transporte.
+ * Devuelve los totales sin `_id` cuando el evento no existe.
+ */
 const getTotalsByEvent = async (eventId: string) => {
     const id = new mongoose.Types.ObjectId(eventId);
 
     const [event, detailTotals, billTotals, eventHours] = await Promise.all([
-        Event.findById(eventId).lean(),
+        events.findById(eventId),
         EventDetail.aggregate<{ totalRentalPrice: number; totalCostPrice: number }>([
             { $match: { eventId: id } },
             { $unwind: '$section' },
@@ -100,26 +68,4 @@ const getTotalsByEvent = async (eventId: string) => {
     };
 };
 
-const createCustomerQuotes = async (data: Record<string, unknown>) => {
-    const newEventTotals = new CustomerQuote(data);
-    return await newEventTotals.save();
-};
-
-/** List view: the embedded EventDetail snapshot is the bulk of each document and the list never shows it. */
-const getAllCustomerQuotes = async (eventId: string) => {
-    return await CustomerQuote.find({ eventId }).select('-detail').sort({ createdAt: -1 }).lean();
-};
-
-const deleteCustomerQuote = async (quoteId: string) => {
-    return await CustomerQuote.findByIdAndDelete(quoteId);
-};
-
-const getCustomerQuoteById = async (quoteId: string) => {
-    return await CustomerQuote.findById(quoteId).lean();
-};
-
-const deleteCustomerQuoteByEventId = async (eventId: string) => {
-    return await CustomerQuote.deleteMany({ eventId });
-};
-
-export { getAllEvent, addNewEvent, updateEvent, updateEventStatus, getTotalsByEvent, getEventId, createCustomerQuotes, getAllCustomerQuotes, deleteCustomerQuote, getCustomerQuoteById, deleteEvent, deleteCustomerQuoteByEventId };
+export { events, getAllEvent, getTotalsByEvent };

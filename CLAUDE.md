@@ -35,12 +35,15 @@ Express + TypeScript REST API for an events/catering business: quoting events, t
 
 **Component layering** — `src/components/<domain>/`:
 
-- `<domain>.router.ts` — paths + per-route `verifyToken`
-- `controller/*.ts` — manual validation, orchestration, HTTP shaping
-- `service/*.ts` — all Mongoose queries and aggregation pipelines
-- `model/*.ts` — schema + exported `I<Name>` interface
+- `<domain>.router.ts` — paths, per-route `verifyToken` and `validate({ params, query, body })`
+- `<domain>.schema.ts` — the zod schemas for that router's bodies/params/queries (+ their inferred types)
+- `controller/*.ts` — `asyncHandler` handlers that read the validated request, call one service and answer with `ok` / `created` / `noContent`. No business rules here.
+- `service/*.ts` — all Mongoose queries, aggregation pipelines and business rules
+- `model/*.ts` — schema (+ indexes, `timestamps: true`) and exported `I<Name>` interface
 
-Controllers and services are written as `const` arrow functions with one `export { ... }` block at the bottom. Controllers never touch models directly; services never touch `req`/`res`.
+**Reuse instead of copies.** `src/shared/base.service.ts` → `createBaseService(Model)` gives `findAll` (lean), `findById` (lean), `create`, `update` (runValidators) and `remove`; every catalogue service is one line (`const customers = createBaseService(Customer)`), and `events`, `bills`, `employeeServices`, `settings` are built the same way. `src/shared/http/crud-controller.ts` → `crudController(service, notFoundMessage)` returns the `list` / `addEdit` / `remove` handlers that the five catalogue controllers destructure. A new catalogue (model + schema + two lines of service/controller + router) should be under 40 lines in total. Business rules that span models live in dedicated services: `hour-calculation.service.ts` (overlap 409, pricing, approval reset, debug classification), `event-settlement.service.ts` (`settleEvent`, `cloneEvent`), `customer-quote.service.ts` (quote snapshots), `event-cascade.service.ts` (delete).
+
+Controllers and services are written as `const` arrow functions with one `export { ... }` block at the bottom (the new services use named `export const`). Controllers never touch models directly; services never touch `req`/`res`.
 
 **Wire contract** (the Angular client depends on it):
 
@@ -61,14 +64,14 @@ Controllers and services are written as `const` arrow functions with one `export
 
 This is the core domain logic. An `Hour` record stores both the hour count and the money per Colombian labor category: ordinary day/night, overtime day/night, Sunday-or-holiday day/night, and overtime Sunday-or-holiday day/night, plus `total`.
 
-`addNewHour` / `editHour` in `hour.controller.ts` run the same chain:
+`addNewHour` / `editHour` in `hour.controller.ts` run the same chain through `hour-calculation.service.ts` (`assertNoOverlap`, `loadWorkParams`, `priceHour`, `clearApproval`; `classifyRange` is the debug variant):
 
 1. `assertNoOverlap` → `findOverlappingHour` — throws a **409** (`{ error: { message, details: <conflicting record> } }`) if the range overlaps another record for the same `(eventId, employeeId)`. Only records with a non-null `endTime` are considered; an open shift (no `endTime`) is stored unpriced. Bodies are validated by `hourBody` / `editHourBody` in `event.schema.ts` (`endTime > startTime`, ObjectIds, coerced dates) before the controller runs.
 2. `getSetting()` — the `Setting` collection is a **singleton**, read with one atomic `findOneAndUpdate(..., { upsert: true })` that creates it with the schema defaults if missing (two concurrent requests can no longer create two). Returns a lean object. Its fields are percentage surcharges (e.g. `25` meaning +25%).
-3. `buildWorkParams(settings)` (`src/util/build-work-params.util.ts`) — turns those percentages into multipliers (`1 + pct/100`). Shift shape is hard-coded here: `maxDailyHours: 7`, `dayShift` 06:00–19:00, and `workingDays: [0..6]` (all seven, so the "non-working day" branch in the classifier never fires).
+3. `buildWorkParams(settings)` (`src/util/build-work-params.util.ts`, returns the typed `WorkParams`) — turns those percentages into multipliers (`1 + pct/100`). Shift shape is hard-coded here: `maxDailyHours: 7`, `dayShift` 06:00–19:00, and `workingDays: [0..6]` (all seven — Sundays and holidays are detected by calendar, so the "non-working day" branch in the classifier never fires).
 4. `classifyWorkedHoursV2` (`src/util/classify-worked-hours-v2.util.ts`) — walks the interval in **15-minute ticks**, resolving each tick's Bogota date/weekday/hour through `src/util/bogota-time.util.ts` (one module-level `Intl.DateTimeFormat`; also exports `BOGOTA_UTC_OFFSET`, `bogotaDayString`, `bogotaDayStart`). This is what makes overnight and multi-day shifts classify correctly; it is why timestamps must be passed as real `Date`s and not local-time hour numbers. `maxOrdinaryHoursPerShift` is consumed across the whole range, so everything past hour 7 of a shift is overtime regardless of calendar day.
 5. `getHolidaysInRange` (`src/util/get-holidays-in-range.util.ts`) — Colombian holidays come first from the committed list `src/data/co-holidays.data.ts` (2025–2027, downloaded from Nager.Date); only a year missing there triggers a `fetch` to `date.nager.at`, with a 3 s timeout. **Add the next year to that file before it starts** so hour creation never depends on the external API.
-6. `buildRates` (`src/util/build-rates.util.ts`) — multiplies each bucket by `hourPrice × multiplier` and **rounds every value to the nearest 1000** COP. It prices worked hours only; `auxiliaryTrasport` is forced to `0` on the record.
+6. `buildRates(hour, breakdown, workParams)` (`src/util/build-rates.util.ts`, typed with `HourBreakdown` / `WorkParams`, returns `T & RatedHourFields`) — multiplies each bucket by `hourPrice × multiplier` and **rounds every value to the nearest 1000** COP (`ROUNDING_COP`); `total` is the unrounded sum rounded once, so it is not necessarily the sum of the rounded buckets. It prices worked hours only; `auxiliaryTrasport` is forced to `0` on the record.
 
 `POST /api/event/debug-classify-hours` runs steps 2–6 on an arbitrary `{startTime, endTime, hourPrice}` without persisting — use it to verify classification changes.
 
