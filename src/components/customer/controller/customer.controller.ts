@@ -1,73 +1,37 @@
-import { NextFunction, Response, Request } from 'express';
 import { addNewCustomer, updateCustomer, getAllCustomers, findCustomerByName, deleteCustomer } from '../service/customer.service';
 import { ICustomer } from '../model/customer.model';
+import { asyncHandler } from '../../../shared/http/async-handler';
+import { created, noContent, ok } from '../../../shared/http/respond';
+import { notFound } from '../../../shared/http/http-error';
+import { CustomerBody } from '../customer.schema';
 
-const getCustomers = async (_: Request, res: Response, next: NextFunction) => {
-    try {
-        const customers = await getAllCustomers();
+const getCustomers = asyncHandler(async (_req, res) => {
+    ok(res, await getAllCustomers());
+});
 
-        res.status(201).json({
-            data: customers
-        });
-    } catch (error) {
-        next(error);
+const addEditCustomer = asyncHandler(async (req, res) => {
+    const { _id, name, nit } = req.body as CustomerBody;
+
+    if (!_id) {
+        created(res, await addNewCustomer(name, nit));
+        return;
     }
-};
 
-const addEditCustomer = async (req: Request, res: Response, next: NextFunction) => {
-    try {
-        const { _id, name, nit } = req.body;
+    const updated = await updateCustomer({ _id, name, nit } as ICustomer);
+    if (!updated) throw notFound('Cliente no encontrado');
 
-        console.log('body', req.body);
+    ok(res, updated);
+});
 
-        if (!_id) {
-            const newCustomer = await addNewCustomer(name, nit);
-            res.status(201).json({
-                data: newCustomer
-            });
+const getCustomerByName = asyncHandler(async (req, res) => {
+    ok(res, await findCustomerByName(req.params.name));
+});
 
-            return;
-        }
+const deleteCustomerById = asyncHandler(async (req, res) => {
+    const deleted = await deleteCustomer(req.params.id);
+    if (!deleted) throw notFound('Cliente no encontrado');
 
-        const customer = {
-            _id,
-            name,
-            nit
-        } as ICustomer;
-
-        const editItem = await updateCustomer(customer);
-        res.status(201).json({
-            data: editItem
-        });
-    } catch (error) {
-        next(error);
-    }
-};
-
-const getCustomerByName = async (_: Request, res: Response, next: NextFunction) => {
-    try {
-        const { name } = _.params;
-        const customers = await findCustomerByName(name);
-
-        res.status(201).json({
-            data: customers
-        });
-    } catch (error) {
-        next(error);
-    }
-};
-
-const deleteCustomerById = async (req: Request, res: Response, next: NextFunction) => {
-    try {
-        const { id } = req.params;
-
-        const editItem = await deleteCustomer(id);
-        res.status(201).json({
-            data: editItem
-        });
-    } catch (error) {
-        next(error);
-    }
-};
+    noContent(res);
+});
 
 export { getCustomers, addEditCustomer, getCustomerByName, deleteCustomerById };

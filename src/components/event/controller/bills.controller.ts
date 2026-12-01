@@ -1,48 +1,33 @@
-import { NextFunction, Request, Response } from 'express';
 import { createBill, deleteBill, getBillsByEventId, updateBill } from '../service/bill.service';
+import { IBill } from '../model/bill.model';
+import { asyncHandler } from '../../../shared/http/async-handler';
+import { created, noContent, ok } from '../../../shared/http/respond';
+import { notFound } from '../../../shared/http/http-error';
+import { BillBody } from '../event.schema';
 
-const getBillsByEvent = async (req: Request, res: Response, next: NextFunction) => {
-    try {
-        const { eventId } = req.params;
+const getBillsByEvent = asyncHandler(async (req, res) => {
+    ok(res, await getBillsByEventId(req.params.eventId));
+});
 
-        const bills = await getBillsByEventId(eventId);
+const createOrUpdateBill = asyncHandler(async (req, res) => {
+    const { _id, ...bill } = req.body as BillBody;
 
-        res.status(200).json({ data: bills });
-    } catch (error) {
-        next(error);
+    if (!_id) {
+        created(res, await createBill(bill as unknown as IBill));
+        return;
     }
-};
 
-const createOrUpdateBill = async (req: Request, res: Response, next: NextFunction) => {
-    try {
-        const billData = req.body;
+    const updated = await updateBill(_id, bill as unknown as Partial<IBill>);
+    if (!updated) throw notFound('Gasto no encontrado');
 
-        let result;
+    ok(res, updated);
+});
 
-        if (billData._id) {
-            // Actualizar
-            result = await updateBill(billData._id, billData);
-        } else {
-            // Crear
-            result = await createBill(billData);
-        }
+const deleteBillById = asyncHandler(async (req, res) => {
+    const deleted = await deleteBill(req.params.id);
+    if (!deleted) throw notFound('Gasto no encontrado');
 
-        res.status(200).json({ data: result });
-    } catch (error) {
-        next(error);
-    }
-};
-
-const deleteBillById = async (req: Request, res: Response, next: NextFunction) => {
-    try {
-        const { id } = req.params;
-
-        const deleted = await deleteBill(id);
-
-        res.status(200).json({ message: 'Bill deleted', data: deleted });
-    } catch (error) {
-        next(error);
-    }
-};
+    noContent(res);
+});
 
 export { getBillsByEvent, createOrUpdateBill, deleteBillById };

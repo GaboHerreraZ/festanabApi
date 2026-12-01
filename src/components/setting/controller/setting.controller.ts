@@ -1,31 +1,19 @@
-import { Request, Response, NextFunction } from 'express';
 import { getSetting, updateSetting } from '../service/setting.service';
 import { ISetting } from '../model/setting.model';
+import { asyncHandler } from '../../../shared/http/async-handler';
+import { ok } from '../../../shared/http/respond';
+import { notFound } from '../../../shared/http/http-error';
+import { SettingBody } from '../setting.schema';
 
-const getAppSetting = async (_: Request, res: Response, next: NextFunction) => {
-    try {
-        const setting = await getSetting();
-        res.status(200).json({ data: setting });
-    } catch (error) {
-        next(error);
-    }
-};
+const getAppSetting = asyncHandler(async (_req, res) => {
+    ok(res, await getSetting());
+});
 
-const updateAppSetting = async (req: Request, res: Response, next: NextFunction) => {
-    try {
-        const settingData = req.body as ISetting;
+const updateAppSetting = asyncHandler(async (req, res) => {
+    const updated = await updateSetting(req.body as SettingBody as unknown as ISetting);
+    if (!updated) throw notFound('Configuración no encontrada');
 
-        if (!settingData._id) {
-            res.status(400).json({ error: 'Missing setting ID' });
-            return;
-        }
-
-        const updated = await updateSetting(settingData);
-
-        res.status(200).json({ data: updated });
-    } catch (error) {
-        next(error);
-    }
-};
+    ok(res, updated);
+});
 
 export { getAppSetting, updateAppSetting };

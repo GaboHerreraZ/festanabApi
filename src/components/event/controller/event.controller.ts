@@ -1,284 +1,172 @@
-import { NextFunction, Response, Request } from 'express';
+import mongoose, { Types } from 'mongoose';
 import { addNewEvent, getAllEvent, updateEvent, updateEventStatus, getEventId, getTotalsByEvent, createCustomerQuotes, getAllCustomerQuotes, deleteCustomerQuote, getCustomerQuoteById } from '../service/event.service';
 import { IEvent } from '../model/event.model';
 import { addNewEventDetail, getEventDetailByEventId } from '../service/event-detail.service';
 import { IEventDetail } from '../model/event-detail.model';
-import mongoose, { Types } from 'mongoose';
 import { getEmployeeWithRecords } from '../service/hour.service';
 import { replaceEventBilling, getEventBillingById, getEventBillingByEmployee } from '../service/event-billing.service';
 import { IEventBilling } from '../model/event-billing.model';
 import { deleteEventCascade } from '../service/event-cascade.service';
+import { asyncHandler } from '../../../shared/http/async-handler';
+import { created, noContent, ok } from '../../../shared/http/respond';
 import { notFound } from '../../../shared/http/http-error';
+import { BillingParams, CustomerQuoteBody, EventBody, EventStatusBody, EventsQuery } from '../event.schema';
 
-const getEventById = async (_: Request, res: Response, next: NextFunction) => {
-    try {
-        const { id } = _.params;
-        const event = await getEventId(id);
+const getEventById = asyncHandler(async (req, res) => {
+    const event = await getEventId(req.params.id);
+    if (!event) throw notFound('Evento no encontrado');
 
-        res.status(201).json({
-            data: event
-        });
-    } catch (error) {
-        next(error);
+    ok(res, event);
+});
+
+const getEvents = asyncHandler(async (req, res) => {
+    const { status, search } = req.query as EventsQuery;
+
+    ok(res, await getAllEvent(status, search));
+});
+
+const deleteEventById = asyncHandler(async (req, res) => {
+    const deleted = await deleteEventCascade(req.params.id);
+    if (!deleted) throw notFound('Evento no encontrado');
+
+    noContent(res);
+});
+
+const addEditEvent = asyncHandler(async (req, res) => {
+    const { _id, description, owner, date, time, location, nit, customerId } = req.body as EventBody;
+
+    if (!_id) {
+        created(res, await addNewEvent(description, owner, date as Date, time as Date, location, nit, customerId as string));
+        return;
     }
-};
 
-const getEvents = async (req: Request, res: Response, next: NextFunction) => {
-    try {
-        const status = req.query.status as string | undefined;
-        const search = req.query.search as string | undefined;
-        const events = await getAllEvent(status, search);
+    const updated = await updateEvent({ _id, description, owner, date, time, location, nit } as unknown as IEvent);
+    if (!updated) throw notFound('Evento no encontrado');
 
-        res.status(201).json({
-            data: events
-        });
-    } catch (error) {
-        next(error);
-    }
-};
+    ok(res, updated);
+});
 
-const deleteEventById = async (_: Request, res: Response, next: NextFunction) => {
-    try {
-        const { id } = _.params;
+const updateEventStatusById = asyncHandler(async (req, res) => {
+    const { _id, status } = req.body as EventStatusBody;
 
-        const deleted = await deleteEventCascade(id);
-        if (!deleted) throw notFound('Evento no encontrado');
+    const updated = await updateEventStatus(_id, status);
+    if (!updated) throw notFound('Evento no encontrado');
 
-        res.status(204).send();
-    } catch (error) {
-        next(error);
-    }
-};
+    ok(res, updated);
+});
 
-const addEditEvent = async (req: Request, res: Response, next: NextFunction) => {
-    try {
-        const { _id, ...rest } = req.body;
+const getTotalsByEventId = asyncHandler(async (req, res) => {
+    const totals = await getTotalsByEvent(req.params.eventId);
+    if (!totals._id) throw notFound('Evento no encontrado');
 
-        if (!_id) {
-            const newItem = await addNewEvent(rest.description, rest.owner, rest.date, rest.time, rest.location, rest.nit, rest.customerId);
-            res.status(201).json({
-                data: newItem
-            });
+    ok(res, totals);
+});
 
-            return;
-        }
+const clone = asyncHandler(async (req, res) => {
+    const { eventId } = req.params;
 
-        const event = {
-            _id,
-            description: rest.description,
-            owner: rest.owner,
-            date: rest.date,
-            time: rest.time,
-            location: rest.location,
-            nit: rest.nit
-        } as IEvent;
+    const eventToClone = await getEventId(eventId);
+    if (!eventToClone) throw notFound('Evento no encontrado');
 
-        const editItem = await updateEvent(event);
-        res.status(201).json({
-            data: editItem
-        });
-    } catch (error) {
-        next(error);
-    }
-};
+    const newEvent: IEvent = await addNewEvent(eventToClone.description + ' (CLONE)', eventToClone.owner + ' (CLONE)', eventToClone.date, eventToClone.time, eventToClone.location + ' (CLONE)', eventToClone.nit, eventToClone.customerId.toString());
 
-const updateEventStatusById = async (req: Request, res: Response, next: NextFunction) => {
-    try {
-        const { _id, status } = req.body;
+    const eventDetail = await getEventDetailByEventId(eventId);
 
-        const editItem = await updateEventStatus(_id, status);
-        res.status(201).json({
-            data: editItem
-        });
-    } catch (error) {
-        next(error);
-    }
-};
-
-const getTotalsByEventId = async (req: Request, res: Response, next: NextFunction) => {
-    try {
-        const { eventId } = req.params;
-        const totals = await getTotalsByEvent(eventId);
-
-        res.status(201).json({
-            data: totals
-        });
-    } catch (error) {
-        next(error);
-    }
-};
-
-const clone = async (req: Request, res: Response, next: NextFunction) => {
-    try {
-        const { eventId } = req.params;
-
-        const eventToClone = await getEventId(eventId);
-        if (!eventToClone) throw new Error('Event not found');
-
-        const newEvent: IEvent = await addNewEvent(
-            eventToClone.description + ' (CLONE)',
-            eventToClone.owner + ' (CLONE)',
-            eventToClone.date,
-            eventToClone.time,
-            eventToClone.location + ' (CLONE)',
-            eventToClone.nit,
-            eventToClone.customerId.toString()
-        );
-
-        const eventDetail = await getEventDetailByEventId(eventId);
-
-        const newEventDetail = {
-            eventId: newEvent._id as Types.ObjectId,
-            section: eventDetail
-                ? eventDetail.section.map((section) => ({
+    const newEventDetail = {
+        eventId: newEvent._id as Types.ObjectId,
+        section: eventDetail
+            ? eventDetail.section.map((section) => ({
+                  _id: new mongoose.Types.ObjectId(),
+                  name: section.name,
+                  description: section.description,
+                  type: section.type,
+                  items: section.items.map((item) => ({
                       _id: new mongoose.Types.ObjectId(),
-                      name: section.name,
-                      description: section.description,
-                      type: section.type,
-                      items: section.items.map((item) => ({
-                          _id: new mongoose.Types.ObjectId(),
-                          name: item.name,
-                          description: item.description,
-                          quantity: item.quantity,
-                          rentalPrice: item.rentalPrice ? item.rentalPrice : 0,
-                          costPrice: item.costPrice ? item.costPrice : 0,
-                          done: false,
-                          disabled: item.disabled,
-                          owner: item.owner
-                      }))
+                      name: item.name,
+                      description: item.description,
+                      quantity: item.quantity,
+                      rentalPrice: item.rentalPrice ? item.rentalPrice : 0,
+                      costPrice: item.costPrice ? item.costPrice : 0,
+                      done: false,
+                      disabled: item.disabled,
+                      owner: item.owner
                   }))
-                : []
-        } as IEventDetail;
+              }))
+            : []
+    } as IEventDetail;
 
-        const newEventCreated = await addNewEventDetail(newEventDetail);
+    const newEventCreated = await addNewEventDetail(newEventDetail);
 
-        res.status(201).json({
-            data: newEventCreated.toObject()
-        });
-    } catch (error) {
-        next(error);
-    }
-};
+    created(res, newEventCreated.toObject());
+});
 
-const newCustomerQuote = async (req: Request, res: Response, next: NextFunction) => {
-    try {
-        const { eventId } = req.body;
+const newCustomerQuote = asyncHandler(async (req, res) => {
+    const { eventId } = req.body as CustomerQuoteBody;
 
-        const totals = await getTotalsByEvent(eventId);
-        const detail = await getEventDetailByEventId(eventId);
+    const totals = await getTotalsByEvent(eventId);
+    if (!totals._id) throw notFound('Evento no encontrado');
 
-        const { _id, ...rest } = totals;
+    const detail = await getEventDetailByEventId(eventId);
 
-        const customerQuote = {
-            ...rest,
-            utility: rest.totalRentalPrice - rest.totalHourCost - rest.totalBillValue,
-            _id: new mongoose.Types.ObjectId(),
-            eventId: new mongoose.Types.ObjectId(eventId),
-            detail: {
-                eventId: detail.eventId,
-                section: detail.section
-            },
-            createdAt: new Date()
-        };
+    const { _id, ...rest } = totals;
 
-        const event = await createCustomerQuotes(customerQuote);
+    const customerQuote = {
+        ...rest,
+        utility: rest.totalRentalPrice - rest.totalHourCost - rest.totalBillValue,
+        _id: new mongoose.Types.ObjectId(),
+        eventId: new mongoose.Types.ObjectId(eventId),
+        detail: {
+            eventId: detail.eventId,
+            section: detail.section
+        },
+        createdAt: new Date()
+    };
 
-        res.status(201).json({
-            data: {
-                ...customerQuote,
-                _id: event._id,
-                detail
-            }
-        });
-    } catch (error) {
-        next(error);
-    }
-};
+    const quote = await createCustomerQuotes(customerQuote);
 
-const getCustomerQuotesByEventId = async (req: Request, res: Response, next: NextFunction) => {
-    try {
-        const { eventId } = req.params;
-        const quotes = await getAllCustomerQuotes(eventId);
+    created(res, { ...customerQuote, _id: quote._id, detail });
+});
 
-        res.status(201).json({
-            data: quotes
-        });
-    } catch (error) {
-        next(error);
-    }
-};
+const getCustomerQuotesByEventId = asyncHandler(async (req, res) => {
+    ok(res, await getAllCustomerQuotes(req.params.eventId));
+});
 
-const deleteQuoteById = async (req: Request, res: Response, next: NextFunction) => {
-    try {
-        const { id } = req.params;
+const deleteQuoteById = asyncHandler(async (req, res) => {
+    const deleted = await deleteCustomerQuote(req.params.id);
+    if (!deleted) throw notFound('Cotización no encontrada');
 
-        const hours = await deleteCustomerQuote(id);
+    noContent(res);
+});
 
-        res.status(201).json({ data: hours });
-    } catch (error) {
-        next(error);
-    }
-};
+const getQuoteById = asyncHandler(async (req, res) => {
+    const quote = await getCustomerQuoteById(req.params.id);
+    if (!quote) throw notFound('Cotización no encontrada');
 
-const getQuoteById = async (req: Request, res: Response, next: NextFunction) => {
-    try {
-        const { id } = req.params;
-        const quote = await getCustomerQuoteById(id);
-        res.status(201).json({ data: quote });
-    } catch (error) {
-        next(error);
-    }
-};
+    ok(res, quote);
+});
 
-const setEventBilling = async (req: Request, res: Response, next: NextFunction) => {
-    try {
-        const { id } = req.params;
+const setEventBilling = asyncHandler(async (req, res) => {
+    const { id } = req.params;
 
-        const event = await getEventId(id);
-        if (!event) throw notFound('Evento no encontrado');
+    const event = await getEventId(id);
+    if (!event) throw notFound('Evento no encontrado');
 
-        const billing = await getEmployeeWithRecords(id);
+    const billing = await getEmployeeWithRecords(id);
 
-        await replaceEventBilling(id, { event: { ...event, billing } } as unknown as IEventBilling);
+    await replaceEventBilling(id, { event: { ...event, billing } } as unknown as IEventBilling);
 
-        res.status(201).json({ data: billing });
-    } catch (error) {
-        next(error);
-    }
-};
+    created(res, billing);
+});
 
-const getEventBilling = async (req: Request, res: Response, next: NextFunction) => {
-    try {
-        const { id } = req.params;
+// null cuando el evento aún no se ha liquidado: es un estado válido, no un 404.
+const getEventBilling = asyncHandler(async (req, res) => {
+    ok(res, await getEventBillingById(req.params.id));
+});
 
-        if (!Types.ObjectId.isValid(id)) {
-            res.status(400).json({ message: 'id debe ser un identificador válido' });
-            return;
-        }
+const getEmployeeBilling = asyncHandler(async (req, res) => {
+    const { eventId, employeeId } = req.params as BillingParams;
 
-        const quote = await getEventBillingById(id);
-        res.status(201).json({ data: quote });
-    } catch (error) {
-        next(error);
-    }
-};
-
-const getEmployeeBilling = async (req: Request, res: Response, next: NextFunction) => {
-    try {
-        const { eventId, employeeId } = req.params;
-
-        if (!Types.ObjectId.isValid(eventId) || !Types.ObjectId.isValid(employeeId)) {
-            res.status(400).json({
-                message: 'eventId y employeeId deben ser identificadores válidos'
-            });
-            return;
-        }
-
-        const quote = await getEventBillingByEmployee(eventId, employeeId);
-        res.status(201).json({ data: quote });
-    } catch (error) {
-        next(error);
-    }
-};
+    ok(res, await getEventBillingByEmployee(eventId, employeeId));
+});
 
 export { getEvents, addEditEvent, getTotalsByEventId, getEventById, clone, newCustomerQuote, getCustomerQuotesByEventId, deleteQuoteById, getQuoteById, updateEventStatusById, deleteEventById, setEventBilling, getEventBilling, getEmployeeBilling };

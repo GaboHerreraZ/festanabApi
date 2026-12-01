@@ -1,59 +1,33 @@
-import { NextFunction, Request, Response } from 'express';
-import { AuthenticatedRequest } from '../../../middleware/verifyToken';
 import { getAllServices, addNewService, deleteService, updateService } from '../service/service.service';
 import { IService } from '../model/service.model';
+import { asyncHandler } from '../../../shared/http/async-handler';
+import { created, noContent, ok } from '../../../shared/http/respond';
+import { notFound } from '../../../shared/http/http-error';
+import { ServiceBody } from '../util.schema';
 
-const getAllServicesAvailable = async (__: AuthenticatedRequest, res: Response, next: NextFunction) => {
-    try {
-        const services = await getAllServices();
-        res.status(201).json({
-            data: services
-        });
-    } catch (error) {
-        next(error);
+const getAllServicesAvailable = asyncHandler(async (_req, res) => {
+    ok(res, await getAllServices());
+});
+
+const addEditService = asyncHandler(async (req, res) => {
+    const { _id, service, price, description } = req.body as ServiceBody;
+
+    if (!_id) {
+        created(res, await addNewService(service, price, description ?? ''));
+        return;
     }
-};
 
-const addEditService = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
-    try {
-        const { _id, service, price, description } = req.body;
-        if (!_id) {
-            const newService = await addNewService(service, price, description);
+    const updated = await updateService({ _id, service, price, description } as IService);
+    if (!updated) throw notFound('Servicio no encontrado');
 
-            res.status(201).json({
-                data: newService
-            });
+    ok(res, updated);
+});
 
-            return;
-        }
+const deleteServiceById = asyncHandler(async (req, res) => {
+    const deleted = await deleteService(req.params.id);
+    if (!deleted) throw notFound('Servicio no encontrado');
 
-        const serviceEdit = {
-            _id,
-            service,
-            price,
-            description
-        } as IService;
-
-        const editService = await updateService(serviceEdit);
-        res.status(201).json({
-            data: editService
-        });
-    } catch (error) {
-        next(error);
-    }
-};
-
-const deleteServiceById = async (req: Request, res: Response, next: NextFunction) => {
-    try {
-        const { id } = req.params;
-
-        const editItem = await deleteService(id);
-        res.status(201).json({
-            data: editItem
-        });
-    } catch (error) {
-        next(error);
-    }
-};
+    noContent(res);
+});
 
 export { getAllServicesAvailable, addEditService, deleteServiceById };

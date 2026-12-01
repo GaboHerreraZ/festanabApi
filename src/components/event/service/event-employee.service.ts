@@ -1,7 +1,7 @@
-import { EventEmployee, IEventEmployee } from '../model/event-employee.model';
+import { EventEmployee } from '../model/event-employee.model';
 import { Hour } from '../model/hour.model';
 
-const assignEmployeeToEvent = async (data: Partial<IEventEmployee>) => {
+const assignEmployeeToEvent = async (data: { eventId: string; employeeId: string }) => {
     return await EventEmployee.create(data);
 };
 

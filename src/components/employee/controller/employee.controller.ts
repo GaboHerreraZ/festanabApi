@@ -1,61 +1,33 @@
-import { NextFunction, Response, Request } from 'express';
 import { getAllEmployees, addNewEmployee, updateEmployee, deleteEmployee } from '../service/employee.service';
 import { IEmployee } from '../model/employee.model';
+import { asyncHandler } from '../../../shared/http/async-handler';
+import { created, noContent, ok } from '../../../shared/http/respond';
+import { notFound } from '../../../shared/http/http-error';
+import { EmployeeBody } from '../employee.schema';
 
-const getEmployees = async (_: Request, res: Response, next: NextFunction) => {
-    try {
-        const inventory = await getAllEmployees();
+const getEmployees = asyncHandler(async (_req, res) => {
+    ok(res, await getAllEmployees());
+});
 
-        res.status(201).json({
-            data: inventory
-        });
-    } catch (error) {
-        next(error);
+const addEditEmployee = asyncHandler(async (req, res) => {
+    const { _id, name, cc, hourPrice } = req.body as EmployeeBody;
+
+    if (!_id) {
+        created(res, await addNewEmployee(name, cc, hourPrice));
+        return;
     }
-};
 
-const addEditEmployee = async (req: Request, res: Response, next: NextFunction) => {
-    try {
-        const { _id, name, cc, hourPrice } = req.body;
+    const updated = await updateEmployee({ _id, name, cc, hourPrice } as IEmployee);
+    if (!updated) throw notFound('Empleado no encontrado');
 
-        console.log('body', req.body);
+    ok(res, updated);
+});
 
-        if (!_id) {
-            const newEmployee = await addNewEmployee(name, cc, hourPrice);
-            res.status(201).json({
-                data: newEmployee
-            });
+const deleteEmployeeById = asyncHandler(async (req, res) => {
+    const deleted = await deleteEmployee(req.params.id);
+    if (!deleted) throw notFound('Empleado no encontrado');
 
-            return;
-        }
-
-        const employee = {
-            _id,
-            name,
-            cc,
-            hourPrice
-        } as IEmployee;
-
-        const editItem = await updateEmployee(employee);
-        res.status(201).json({
-            data: editItem
-        });
-    } catch (error) {
-        next(error);
-    }
-};
-
-const deleteEmployeeById = async (req: Request, res: Response, next: NextFunction) => {
-    try {
-        const { id } = req.params;
-
-        const editItem = await deleteEmployee(id);
-        res.status(201).json({
-            data: editItem
-        });
-    } catch (error) {
-        next(error);
-    }
-};
+    noContent(res);
+});
 
 export { getEmployees, addEditEmployee, deleteEmployeeById };

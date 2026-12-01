@@ -1,53 +1,32 @@
-import { NextFunction, Request, Response } from 'express';
 import { createEmployeeService, deleteEmployeeService, getEventEmployeeServiceById, updateEmployeeService } from '../service/employee-service.service';
+import { IEmployeeService } from '../model/employee-service.model';
+import { asyncHandler } from '../../../shared/http/async-handler';
+import { created, noContent, ok } from '../../../shared/http/respond';
+import { notFound } from '../../../shared/http/http-error';
+import { EditEmployeeServiceBody, EmployeeServiceBody } from '../event.schema';
 
-const addNewEmployeeService = async (req: Request, res: Response, next: NextFunction) => {
-    try {
-        const data = req.body;
+const addNewEmployeeService = asyncHandler(async (req, res) => {
+    const { _id: _ignored, ...data } = req.body as EmployeeServiceBody;
 
-        const employeeService = await createEmployeeService(data);
+    created(res, await createEmployeeService(data as unknown as IEmployeeService));
+});
 
-        res.status(201).json({ data: employeeService });
-    } catch (error) {
-        console.log('error amigazoo', error);
-        next(error);
-    }
-};
+const editEmployeeService = asyncHandler(async (req, res) => {
+    const updated = await updateEmployeeService(req.body as EditEmployeeServiceBody as unknown as IEmployeeService);
+    if (!updated) throw notFound('Servicio no encontrado');
 
-const editEmployeeService = async (req: Request, res: Response, next: NextFunction) => {
-    try {
-        const data = req.body;
+    ok(res, updated);
+});
 
-        const employeeService = await updateEmployeeService(data);
+const deleteEmployeeServiceById = asyncHandler(async (req, res) => {
+    const deleted = await deleteEmployeeService(req.params.id);
+    if (!deleted) throw notFound('Servicio no encontrado');
 
-        res.status(201).json({ data: employeeService });
-    } catch (error) {
-        next(error);
-    }
-};
+    noContent(res);
+});
 
-const deleteEmployeeServiceById = async (req: Request, res: Response, next: NextFunction) => {
-    try {
-        const { id } = req.params;
-
-        const employeeService = await deleteEmployeeService(id);
-
-        res.status(201).json({ data: employeeService });
-    } catch (error) {
-        next(error);
-    }
-};
-
-const getEmployeeServiceById = async (req: Request, res: Response, next: NextFunction) => {
-    try {
-        const { eventId } = req.params;
-
-        const employeeServices = await getEventEmployeeServiceById(eventId);
-
-        res.status(201).json({ data: employeeServices });
-    } catch (error) {
-        next(error);
-    }
-};
+const getEmployeeServiceById = asyncHandler(async (req, res) => {
+    ok(res, await getEventEmployeeServiceById(req.params.eventId));
+});
 
 export { addNewEmployeeService, editEmployeeService, deleteEmployeeServiceById, getEmployeeServiceById };

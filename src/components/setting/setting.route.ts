@@ -1,13 +1,13 @@
 import { Router } from 'express';
 import { verifyToken } from '../../middleware/verifyToken';
 import { getAppSetting, updateAppSetting } from './controller/setting.controller';
+import { validate } from '../../shared/http/validate';
+import { settingBody } from './setting.schema';
 
 const settingRouter: Router = Router();
 
-// Obtener la configuración general
+// Configuración general (documento singleton de recargos y auxilio)
 settingRouter.get('/setting', verifyToken, getAppSetting);
-
-// Actualizar la configuración general
-settingRouter.post('/setting', verifyToken, updateAppSetting);
+settingRouter.post('/setting', verifyToken, validate({ body: settingBody }), updateAppSetting);
 
 export default settingRouter;

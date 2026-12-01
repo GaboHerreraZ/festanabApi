@@ -1,44 +1,32 @@
-import { NextFunction, Request, Response } from 'express';
 import { getCards, getMonthlyEvents, getMonthlyUtility, getMonthlyHours } from '../service/dashboard.service';
+import { asyncHandler } from '../../../shared/http/async-handler';
+import { ok } from '../../../shared/http/respond';
+import { DashboardQuery } from '../event.schema';
 
-const parseYear = (req: Request) => (req.query.year ? Number(req.query.year) : new Date().getFullYear());
+const currentYear = () => new Date().getFullYear();
 
-const parseMonth = (req: Request) => (req.query.month !== undefined ? Number(req.query.month) : new Date().getMonth());
+const dashboardCards = asyncHandler(async (req, res) => {
+    const { year, month } = req.query as DashboardQuery;
 
-const dashboardCards = async (req: Request, res: Response, next: NextFunction) => {
-    try {
-        const data = await getCards(parseYear(req), parseMonth(req));
-        res.status(200).json({ data });
-    } catch (error) {
-        next(error);
-    }
-};
+    ok(res, await getCards(year ?? currentYear(), month ?? new Date().getMonth()));
+});
 
-const dashboardMonthlyEvents = async (req: Request, res: Response, next: NextFunction) => {
-    try {
-        const data = await getMonthlyEvents(parseYear(req));
-        res.status(200).json({ data });
-    } catch (error) {
-        next(error);
-    }
-};
+const dashboardMonthlyEvents = asyncHandler(async (req, res) => {
+    const { year } = req.query as DashboardQuery;
 
-const dashboardMonthlyUtility = async (req: Request, res: Response, next: NextFunction) => {
-    try {
-        const data = await getMonthlyUtility(parseYear(req));
-        res.status(200).json({ data });
-    } catch (error) {
-        next(error);
-    }
-};
+    ok(res, await getMonthlyEvents(year ?? currentYear()));
+});
 
-const dashboardMonthlyHours = async (req: Request, res: Response, next: NextFunction) => {
-    try {
-        const data = await getMonthlyHours(parseYear(req));
-        res.status(200).json({ data });
-    } catch (error) {
-        next(error);
-    }
-};
+const dashboardMonthlyUtility = asyncHandler(async (req, res) => {
+    const { year } = req.query as DashboardQuery;
+
+    ok(res, await getMonthlyUtility(year ?? currentYear()));
+});
+
+const dashboardMonthlyHours = asyncHandler(async (req, res) => {
+    const { year } = req.query as DashboardQuery;
+
+    ok(res, await getMonthlyHours(year ?? currentYear()));
+});
 
 export { dashboardCards, dashboardMonthlyEvents, dashboardMonthlyUtility, dashboardMonthlyHours };

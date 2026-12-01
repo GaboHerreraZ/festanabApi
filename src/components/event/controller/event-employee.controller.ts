@@ -1,53 +1,25 @@
-import { NextFunction, Request, Response } from 'express';
 import { assignEmployeeToEvent, getEmployeesByEventId, deleteEventEmployeeById } from '../service/event-employee.service';
+import { asyncHandler } from '../../../shared/http/async-handler';
+import { created, noContent, ok } from '../../../shared/http/respond';
+import { notFound } from '../../../shared/http/http-error';
+import { EventEmployeeBody } from '../event.schema';
 
-const addEventEmployee = async (req: Request, res: Response, next: NextFunction) => {
-    try {
-        const { eventId, employeeId } = req.body;
+// Asignar dos veces al mismo empleado choca con el índice único y sale como 409.
+const addEventEmployee = asyncHandler(async (req, res) => {
+    const { eventId, employeeId } = req.body as EventEmployeeBody;
 
-        if (!eventId || !employeeId) {
-            res.status(400).json({ message: 'eventId and employeeId are required' });
-            return;
-        }
+    created(res, await assignEmployeeToEvent({ eventId, employeeId }));
+});
 
-        const assignment = await assignEmployeeToEvent({
-            eventId,
-            employeeId
-        });
+const getEventEmployees = asyncHandler(async (req, res) => {
+    ok(res, await getEmployeesByEventId(req.params.eventId));
+});
 
-        res.status(201).json({ data: assignment });
-    } catch (error) {
-        next(error);
-    }
-};
+const deleteEventEmployee = asyncHandler(async (req, res) => {
+    const deleted = await deleteEventEmployeeById(req.params.id);
+    if (!deleted) throw notFound('Asignación no encontrada');
 
-const getEventEmployees = async (req: Request, res: Response, next: NextFunction) => {
-    try {
-        const { eventId } = req.params;
-
-        const assignments = await getEmployeesByEventId(eventId);
-
-        res.status(200).json({ data: assignments });
-    } catch (error) {
-        next(error);
-    }
-};
-
-const deleteEventEmployee = async (req: Request, res: Response, next: NextFunction) => {
-    try {
-        const { id } = req.params;
-
-        const deleted = await deleteEventEmployeeById(id);
-
-        if (!deleted) {
-            res.status(404).json({ message: 'Assignment not found' });
-            return;
-        }
-
-        res.status(200).json({ data: deleted });
-    } catch (error) {
-        next(error);
-    }
-};
+    noContent(res);
+});
 
 export { addEventEmployee, getEventEmployees, deleteEventEmployee };
