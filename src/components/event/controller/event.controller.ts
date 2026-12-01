@@ -338,9 +338,7 @@ const setEventBilling = async (
 
     await deleteEventBillingByEventId(id);
 
-    const eventBilling = await createEventBilling(
-      settle as any as IEventBilling
-    );
+    await createEventBilling(settle as any as IEventBilling);
 
     res.status(201).json({ data: billing });
   } catch (error) {
@@ -391,47 +389,6 @@ const getEmployeeBilling = async (
   } catch (error) {
     next(error);
   }
-};
-
-export const groupByEmployee = (event: any) => {
-  const result: any = {};
-
-  // --- Agrupar HOURS ---
-  for (const h of event.hours ?? []) {
-    const id = h.employeeId;
-
-    if (!result[id]) {
-      result[id] = {
-        employeeId: id,
-        employee: h.employee,
-        cc: h.cc,
-        hours: [],
-        services: [],
-      };
-    }
-
-    result[id].hours.push(...h.records);
-  }
-
-  // --- Agrupar SERVICES ---
-  for (const s of event.services ?? []) {
-    const id = s.employeeId;
-
-    if (!result[id]) {
-      result[id] = {
-        employeeId: id,
-        employee: s.employee,
-        cc: s.cc,
-        hours: [],
-        services: [],
-      };
-    }
-
-    result[id].services.push(...s.services);
-  }
-
-  // Convertir objeto → array
-  return Object.values(result);
 };
 
 export {

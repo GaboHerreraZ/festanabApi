@@ -3,7 +3,7 @@ import { EventDetail } from "../model/event-detail.model";
 import { IEvent, Event } from "../model/event.model";
 import { Bill } from "../model/bill.model";
 import { Hour } from "../model/hour.model";
-import { CustomerQuote, ICustomerQuote } from "../model/customer-quote.model";
+import { CustomerQuote } from "../model/customer-quote.model";
 import { getEventTransportAllowance } from "./hour.service";
 import { containsRegex } from "../../../util/escape-regex.util";
 

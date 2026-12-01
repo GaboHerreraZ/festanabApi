@@ -362,49 +362,6 @@ async function getEmployeeWithRecords(eventId: string) {
   // El auxilio de transporte se paga una vez por empleado por día, así que se
   // resuelve aquí y se suma al grandTotal. totalHours queda como costo de horas.
   return await attachTransportAllowance(employees, eventId);
-
-  /*   const result = await Hour.aggregate([
-    { $match: { eventId: objectId } },
-
-    {
-      $group: {
-        _id: "$employeeId",
-        employeeId: { $first: "$employeeId" },
-        employee: { $first: "$employee" },
-        cc: { $first: "$cc" },
-        totalGeneral: { $sum: "$total" },
-        records: {
-          $push: {
-            _id: "$_id",
-            date: "$date",
-            startTime: "$startTime",
-            endTime: "$endTime",
-            hourPrice: "$hourPrice",
-            hrsOrd: "$hrsOrd",
-            valHrsOrd: "$valHrsOrd",
-            hrsExtDia: "$hrsExtDia",
-            valExtDia: "$valExtDia",
-            hrsNoc: "$hrsNoc",
-            valHrsNoc: "$valHrsNoc",
-            hrsExtNoc: "$hrsExtNoc",
-            valExtNoc: "$valExtNoc",
-            hrsDomDia: "$hrsDomDia",
-            valDomDia: "$valDomDia",
-            hrsExtDomDia: "$hrsExtDomDia",
-            valExtDomDia: "$valExtDomDia",
-            hrsDomNoc: "$hrsDomNoc",
-            valDomNoc: "$valDomNoc",
-            hrsExtDomNoc: "$hrsExtDomNoc",
-            valExtDomNoc: "$valExtDomNoc",
-            auxiliaryTrasport: "$auxiliaryTrasport",
-            total: "$total",
-          },
-        },
-      },
-    },
-  ]);
-
-  return result; */
 }
 
 export {

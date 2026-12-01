@@ -1,4 +1,5 @@
 import { collectDateStringsBogota } from "./classify-worked-hours-v2.util";
+import { DAY_MS, bogotaDayStart } from "./bogota-time.util";
 
 /**
  * The transport allowance ("auxilio de transporte") is owed once per employee per
@@ -177,9 +178,7 @@ export const bogotaDaysToInstantRange = (
   const last = sorted[sorted.length - 1];
 
   return {
-    from: new Date(`${first}T00:00:00.000-05:00`),
-    to: new Date(
-      new Date(`${last}T00:00:00.000-05:00`).getTime() + 24 * 60 * 60 * 1000
-    ),
+    from: bogotaDayStart(first),
+    to: new Date(bogotaDayStart(last).getTime() + DAY_MS),
   };
 };

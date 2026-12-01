@@ -115,7 +115,7 @@ const upsertItem = async (req: Request, res: Response, next: NextFunction) => {
       done,
     } = req.body;
 
-    let item = {
+    const item = {
       _id: _id ? _id : new mongoose.Types.ObjectId(),
       rentalPrice,
       owner,

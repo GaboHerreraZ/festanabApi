@@ -1,8 +1,8 @@
-import "dotenv/config";
-import express, { Application } from "express";
+import express, { Application, RequestHandler } from "express";
 import cors from "cors";
 import helmet from "helmet";
 import routes from "./routes";
+import connectDB from "./config/database";
 import { errorHandler, notFoundHandler } from "./middleware/errorHandler";
 
 const app: Application = express();
@@ -29,7 +29,12 @@ app.use(
 app.use("/api/event/payment-receipt", express.json({ limit: "6mb" }));
 app.use(express.json({ limit: "100kb" }));
 
-app.use("/api", routes);
+// Ninguna ruta toca Mongo antes de que la conexión esté lista. Con la conexión ya
+// abierta es una promesa resuelta, así que en local no cuesta nada.
+const ensureDb: RequestHandler = (_req, _res, next) => {
+  connectDB().then(() => next(), next);
+};
+app.use("/api", ensureDb, routes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

@@ -1,41 +1,17 @@
 import { HourBreakdown } from "../shared/models/hour-break-down.model";
+import {
+  BOGOTA_TZ,
+  DAY_MS,
+  HOUR_MS,
+  bogotaDayString,
+  bogotaParts,
+} from "./bogota-time.util";
 
-export const BOGOTA_TZ = "America/Bogota";
+export { BOGOTA_TZ, bogotaDayString };
+
 const STEP_MS = 15 * 60 * 1000; // 15 minutes
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-const formatBogotaParts = (date: Date) => {
-  const formatter = new Intl.DateTimeFormat("en-CA", {
-    timeZone: BOGOTA_TZ,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    weekday: "short",
-    hour12: false,
-  });
-
-  const parts = formatter.formatToParts(date);
-  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
-
-  const weekdayMap: Record<string, number> = {
-    Sun: 0,
-    Mon: 1,
-    Tue: 2,
-    Wed: 3,
-    Thu: 4,
-    Fri: 5,
-    Sat: 6,
-  };
-
-  return {
-    dateStr: `${get("year")}-${get("month")}-${get("day")}`,
-    dayOfWeek: weekdayMap[get("weekday")] ?? 0,
-    hour: Number(get("hour")),
-    minute: Number(get("minute")),
-  };
-};
+// Horas que vale cada tick. Derivado de STEP_MS para que no puedan desalinearse.
+const QUARTER = STEP_MS / HOUR_MS;
 
 export interface ClassifyParams {
   startTime: Date;
@@ -77,11 +53,9 @@ export const classifyWorkedHoursV2 = (
   if (endMs <= startMs) return result;
 
   let remainingOrdinary = maxOrdinaryHoursPerShift;
-  const QUARTER = 0.25;
 
   for (let cursor = startMs; cursor < endMs; cursor += STEP_MS) {
-    const tickDate = new Date(cursor);
-    const { dateStr, dayOfWeek, hour, minute } = formatBogotaParts(tickDate);
+    const { dateStr, dayOfWeek, hour, minute } = bogotaParts(new Date(cursor));
 
     const decimalHour = hour + minute / 60;
     const isDayTime =
@@ -111,9 +85,6 @@ export const classifyWorkedHoursV2 = (
 
   return result;
 };
-
-export const bogotaDayString = (date: Date): string =>
-  formatBogotaParts(date).dateStr;
 
 export const collectDateStringsBogota = (
   startTime: Date,

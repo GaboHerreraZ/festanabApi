@@ -12,7 +12,7 @@ export const buildRates = (
   getTotalDays: any,
   workParams: any
 ) => {
-  const { hasHour, ...rest } = hourUpdated;
+  const { hasHour: _hasHour, ...rest } = hourUpdated;
 
   return {
     ...rest,

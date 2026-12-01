@@ -135,6 +135,8 @@ run().catch(async (error) => {
   console.error("Fallo:", error);
   try {
     await mongoose.disconnect();
-  } catch {}
+  } catch {
+    // Ya se está saliendo con error; no hay nada más que hacer.
+  }
   process.exit(1);
 });

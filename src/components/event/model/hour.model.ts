@@ -1,4 +1,3 @@
-import { de } from "date-fns/locale";
 import mongoose, { Schema, Document } from "mongoose";
 
 export interface IHour extends Document {
