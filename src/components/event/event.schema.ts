@@ -157,8 +157,17 @@ export const paymentReceiptBody = z.object({
 // ---------- Dashboard ----------
 
 export const dashboardQuery = z.object({
-    year: z.coerce.number().int().min(2000).max(2100).optional(),
-    month: z.coerce.number().int().min(0).max(11).optional()
+    year: z.coerce.number({ invalid_type_error: 'El año debe ser un número' }).int().min(2000, 'Año fuera de rango').max(2100, 'Año fuera de rango').optional(),
+    // En la URL el mes va de 1 (enero) a 12 (diciembre), que es lo que manda el
+    // cliente y lo que se espera al probar a mano. Se traduce aquí al índice base
+    // cero que usan `new Date(year, month, 1)` y MONTH_LABELS en el servicio.
+    month: z.coerce
+        .number({ invalid_type_error: 'El mes debe ser un número' })
+        .int()
+        .min(1, 'El mes va de 1 a 12')
+        .max(12, 'El mes va de 1 a 12')
+        .transform((month) => month - 1)
+        .optional()
 });
 
 export type EventBody = z.infer<typeof eventBody>;
