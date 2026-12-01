@@ -1,5 +1,5 @@
 {
-  "version": 2,
-  "builds": [{ "src": "src/api/index.ts", "use": "@vercel/node" }],
-  "routes": [{ "src": "/(.*)", "dest": "src/api/index.ts" }]
+    "version": 2,
+    "builds": [{ "src": "src/api/index.ts", "use": "@vercel/node" }],
+    "routes": [{ "src": "/(.*)", "dest": "src/api/index.ts" }]
 }

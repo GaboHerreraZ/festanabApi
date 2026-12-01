@@ -1,11 +1,11 @@
-import mongoose, { Schema, Document } from "mongoose";
+import mongoose, { Schema, Document } from 'mongoose';
 
 export interface IModule extends Document {
-  module: string;
+    module: string;
 }
 
 const ModuleSchema: Schema<IModule> = new Schema({
-  module: { type: String, required: true },
+    module: { type: String, required: true }
 });
 
-export const Module = mongoose.model<IModule>("Module", ModuleSchema);
+export const Module = mongoose.model<IModule>('Module', ModuleSchema);

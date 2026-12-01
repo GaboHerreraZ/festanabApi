@@ -50,13 +50,13 @@ trailing period, no conventional-commits prefix (no `feat:`, `fix(scope):`), ~72
 
 Patterns this repo uses:
 
-| Pattern | Example from history |
-| --- | --- |
-| `new <thing>` | `new employee billing endpoint` |
-| `add <thing>` | `add new delete event` |
-| `fix <thing>` | `fix settle` |
-| `make <x> <y>` | `make delete-hour endpoint public` |
-| `remove <x>` | `remove verify token` |
+| Pattern            | Example from history                                    |
+| ------------------ | ------------------------------------------------------- |
+| `new <thing>`      | `new employee billing endpoint`                         |
+| `add <thing>`      | `add new delete event`                                  |
+| `fix <thing>`      | `fix settle`                                            |
+| `make <x> <y>`     | `make delete-hour endpoint public`                      |
+| `remove <x>`       | `remove verify token`                                   |
 | `<a>, <b> and <c>` | `hours approval, employee assignments and events by cc` |
 
 Name things as the API and domain name them — endpoint paths from the routers

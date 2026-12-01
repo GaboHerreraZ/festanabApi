@@ -1,7 +1,7 @@
 {
-  "watch": ["src"],
-  "ext": "ts",
-  "ignore": ["node_modules"],
-  "env": { "TS_NODE_TRANSPILE_ONLY": "1" },
-  "exec": "node --inspect=9229 -r ts-node/register src/server.ts"
+    "watch": ["src"],
+    "ext": "ts",
+    "ignore": ["node_modules"],
+    "env": { "TS_NODE_TRANSPILE_ONLY": "1" },
+    "exec": "node --inspect=9229 -r ts-node/register src/server.ts"
 }

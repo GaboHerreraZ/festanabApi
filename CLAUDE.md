@@ -31,6 +31,7 @@ Express + TypeScript REST API for an events/catering business: quoting events, t
 **Routing.** `src/app.ts` mounts `src/routes.ts` at `/api`, which mounts one router per component. Full paths look like `/api/event/get-hours-by-event-id/:eventId`. Endpoint names are verb-ish kebab-case (`add-edit-event`, `delete-hour/:id`), and a single `add-edit-*` POST handles both create and update, branching on whether `_id` is present in the body. `GET /api/util/version` is a public healthcheck that does not touch Mongo.
 
 **Component layering** — `src/components/<domain>/`:
+
 - `<domain>.router.ts` — paths + per-route `verifyToken`
 - `controller/*.ts` — manual validation, orchestration, HTTP shaping
 - `service/*.ts` — all Mongoose queries and aggregation pipelines
@@ -39,6 +40,7 @@ Express + TypeScript REST API for an events/catering business: quoting events, t
 Controllers and services are written as `const` arrow functions with one `export { ... }` block at the bottom. Controllers never touch models directly; services never touch `req`/`res`.
 
 **Conventions that look like bugs but are load-bearing** (an Angular client depends on them):
+
 - Every success response is wrapped as `{ data: ... }`.
 - Most handlers return **201 even for GETs** (47 occurrences). Don't normalize these without checking the client.
 - The hour field is `auxiliaryTrasport` (misspelled) across model, utils, and API.
