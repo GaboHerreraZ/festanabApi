@@ -26,15 +26,6 @@ export interface IHourRecord {
     total: number;
 }
 
-export interface IHourEmployee {
-    _id: mongoose.Types.ObjectId;
-    employeeId: mongoose.Types.ObjectId;
-    employee: string;
-    cc: string;
-    totalGeneral: number;
-    records: IHourRecord[];
-}
-
 export interface IServiceRecord {
     _id: mongoose.Types.ObjectId;
     date: Date;
@@ -55,7 +46,6 @@ export interface IEmployee {
     employeeId: mongoose.Types.ObjectId;
     employee: string;
     cc: string;
-    totalGeneral: number;
     grandTotal: number;
     totalServices: number;
     totalHours: number;
@@ -143,27 +133,36 @@ const EmployeeBillingSchema = new Schema<IEmployee>({
     services: [ServiceRecordSchema]
 });
 
-const EventBillingSchema = new Schema<IEventBilling>({
-    event: {
-        _id: {
-            type: Schema.Types.ObjectId,
-            required: true,
-            ref: 'Event'
-        },
-        customerId: {
-            type: Schema.Types.ObjectId,
-            required: true,
-            ref: 'Customer'
-        },
-        owner: { type: String, required: true },
-        description: { type: String, required: true },
-        nit: { type: String, required: true },
-        location: { type: String, required: true },
-        date: { type: Date, required: true },
-        time: { type: Date, required: true },
-        status: { type: String, required: true },
-        billing: [EmployeeBillingSchema]
-    }
-});
+const EventBillingSchema = new Schema<IEventBilling>(
+    {
+        event: {
+            _id: {
+                type: Schema.Types.ObjectId,
+                required: true,
+                ref: 'Event'
+            },
+            customerId: {
+                type: Schema.Types.ObjectId,
+                required: true,
+                ref: 'Customer'
+            },
+            owner: { type: String, required: true },
+            description: { type: String, required: true },
+            nit: { type: String, required: true },
+            location: { type: String, required: true },
+            // Mismas reglas que Event: fecha y hora son opcionales allí, así que
+            // liquidar un evento sin hora no puede fallar aquí.
+            date: { type: Date, required: false },
+            time: { type: Date, required: false, default: null },
+            status: { type: String, required: true },
+            billing: [EmployeeBillingSchema]
+        }
+    },
+    // createdAt = momento de la liquidación.
+    { timestamps: true }
+);
+
+// Un snapshot por evento; setEventBilling lo reemplaza con un upsert atómico.
+EventBillingSchema.index({ 'event._id': 1 }, { unique: true });
 
 export const EventBilling = mongoose.model<IEventBilling>('EventBilling', EventBillingSchema);

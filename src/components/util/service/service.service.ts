@@ -1,7 +1,7 @@
 import { IService, Service } from '../model/service.model';
 
 const getAllServices = async () => {
-    return await Service.find();
+    return await Service.find().lean();
 };
 
 const addNewService = async (service: string, price: number, description: string) => {

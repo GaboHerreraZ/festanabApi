@@ -2,7 +2,7 @@ import { IProduct, Product } from '../model/inventory.model';
 import { containsRegex } from '../../../util/escape-regex.util';
 
 const getAllInventory = async () => {
-    return await Product.find();
+    return await Product.find().lean();
 };
 
 const addNewItemToInventory = async (name: string, quantity: number, rentalPrice: number, description: string) => {

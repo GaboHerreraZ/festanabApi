@@ -11,24 +11,27 @@ export interface IPaymentReceipt extends Document {
     uploadedAt: Date;
 }
 
-const PaymentReceiptSchema: Schema<IPaymentReceipt> = new Schema({
-    eventId: {
-        type: mongoose.Schema.Types.ObjectId,
-        required: true,
-        ref: 'Event'
+const PaymentReceiptSchema: Schema<IPaymentReceipt> = new Schema(
+    {
+        eventId: {
+            type: mongoose.Schema.Types.ObjectId,
+            required: true,
+            ref: 'Event'
+        },
+        employeeId: {
+            type: mongoose.Schema.Types.ObjectId,
+            required: true,
+            ref: 'Employee'
+        },
+        url: { type: String, required: true },
+        path: { type: String, required: true },
+        fileName: { type: String, required: true },
+        mimeType: { type: String, required: true },
+        size: { type: Number, required: true },
+        uploadedAt: { type: Date, default: Date.now }
     },
-    employeeId: {
-        type: mongoose.Schema.Types.ObjectId,
-        required: true,
-        ref: 'Employee'
-    },
-    url: { type: String, required: true },
-    path: { type: String, required: true },
-    fileName: { type: String, required: true },
-    mimeType: { type: String, required: true },
-    size: { type: Number, required: true },
-    uploadedAt: { type: Date, default: Date.now }
-});
+    { timestamps: true }
+);
 
 PaymentReceiptSchema.index({ eventId: 1, employeeId: 1 }, { unique: true });
 

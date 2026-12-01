@@ -1,7 +1,7 @@
 import { IModule, Module } from '../model/module.model';
 
 const getAllModules = async () => {
-    return await Module.find();
+    return await Module.find().lean();
 };
 
 const addNewModule = async (module: string) => {

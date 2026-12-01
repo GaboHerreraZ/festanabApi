@@ -6,10 +6,13 @@ export interface IService extends Document {
     description?: string;
 }
 
-const ServiceSchema: Schema<IService> = new Schema({
-    service: { type: String, required: true },
-    price: { type: Number, required: true },
-    description: { type: String }
-});
+const ServiceSchema: Schema<IService> = new Schema(
+    {
+        service: { type: String, required: true },
+        price: { type: Number, required: true },
+        description: { type: String }
+    },
+    { timestamps: true }
+);
 
 export const Service = mongoose.model<IService>('Service', ServiceSchema);

@@ -2,7 +2,7 @@ import { Customer, ICustomer } from '../model/customer.model';
 import { containsRegex } from '../../../util/escape-regex.util';
 
 const getAllCustomers = async () => {
-    return await Customer.find();
+    return await Customer.find().lean();
 };
 
 const addNewCustomer = async (name: string, nit: string) => {

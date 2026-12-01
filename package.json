@@ -11,7 +11,10 @@
         "typecheck": "tsc --noEmit",
         "lint": "eslint src",
         "format": "prettier --write .",
-        "format:check": "prettier --check ."
+        "format:check": "prettier --check .",
+        "find-duplicates": "ts-node src/commands/find-duplicates.ts",
+        "list-indexes": "ts-node src/commands/list-indexes.ts",
+        "compare-rollups": "ts-node src/commands/compare-rollups.ts"
     },
     "keywords": [],
     "author": "",

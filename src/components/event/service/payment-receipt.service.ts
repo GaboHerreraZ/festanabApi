@@ -14,7 +14,7 @@ const upsertPaymentReceipt = async (eventId: string, employeeId: string, data: P
 };
 
 const getPaymentReceipt = async (eventId: string, employeeId: string) => {
-    return await PaymentReceipt.findOne({ eventId, employeeId });
+    return await PaymentReceipt.findOne({ eventId, employeeId }).lean();
 };
 
 const deletePaymentReceiptByEmployee = async (eventId: string, employeeId: string) => {
@@ -22,7 +22,7 @@ const deletePaymentReceiptByEmployee = async (eventId: string, employeeId: strin
 };
 
 const getPaymentReceiptsByEventId = async (eventId: string) => {
-    return await PaymentReceipt.find({ eventId });
+    return await PaymentReceipt.find({ eventId }).lean();
 };
 
 const deletePaymentReceiptsByEventId = async (eventId: string) => {

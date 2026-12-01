@@ -6,11 +6,12 @@ const assignEmployeeToEvent = async (data: Partial<IEventEmployee>) => {
 };
 
 const getEmployeesByEventId = async (eventId: string) => {
-    return await EventEmployee.find({ eventId }).populate('employeeId');
+    return await EventEmployee.find({ eventId }).populate('employeeId').lean();
 };
 
+/** Quita la asignación y las horas de ese empleado en el evento. */
 const deleteEventEmployeeById = async (id: string) => {
-    const assignment = await EventEmployee.findById(id);
+    const assignment = await EventEmployee.findByIdAndDelete(id).lean();
 
     if (!assignment) return null;
 
@@ -18,8 +19,6 @@ const deleteEventEmployeeById = async (id: string) => {
         eventId: assignment.eventId,
         employeeId: assignment.employeeId
     });
-
-    await EventEmployee.findByIdAndDelete(id);
 
     return { assignment, hoursDeleted: hoursDeleted.deletedCount };
 };

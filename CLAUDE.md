@@ -11,7 +11,10 @@ npm start              # node dist/server.js (run build first)
 npm run typecheck      # tsc --noEmit
 npm run lint           # eslint src (typescript-eslint; `any` is a warning, unused vars are errors)
 npm run format         # prettier --write . (4 spaces, single quotes, printWidth 250 — same config as festanabApp)
-npm run normalize-aux  # one-off data script, see "The transport allowance" below
+npm run normalize-aux    # one-off data script, see "The transport allowance" below
+npm run find-duplicates  # read-only: documents that would violate the unique indexes
+npm run list-indexes     # waits for Mongoose to build the declared indexes and lists them
+npm run compare-rollups  # read-only: canonical JSON of settlement roll-ups + totals (add --open for unsettled events) — diff it across versions
 ```
 
 Node 22.12+ (`.nvmrc`, `engines.node`). There are no tests — `npm test` just exits 1. Pre-commit check is `npm run lint` + `npm run build` (`strict` + `noImplicitAny` + `noUnusedLocals` + `noUnusedParameters`).
@@ -58,7 +61,7 @@ This is the core domain logic. An `Hour` record stores both the hour count and t
 `addNewHour` / `editHour` in `hour.controller.ts` run the same chain:
 
 1. `checkOverlap` → `findOverlappingHour` — rejects with **409** if the range overlaps another record for the same `(eventId, employeeId)`. Only records with a non-null `endTime` are considered.
-2. `getSetting()` — the `Setting` collection is a **singleton**; the service creates it with defaults if missing. Its fields are percentage surcharges (e.g. `25` meaning +25%).
+2. `getSetting()` — the `Setting` collection is a **singleton**, read with one atomic `findOneAndUpdate(..., { upsert: true })` that creates it with the schema defaults if missing (two concurrent requests can no longer create two). Returns a lean object. Its fields are percentage surcharges (e.g. `25` meaning +25%).
 3. `buildWorkParams(settings)` (`src/util/build-work-params.util.ts`) — turns those percentages into multipliers (`1 + pct/100`). Shift shape is hard-coded here: `maxDailyHours: 7`, `dayShift` 06:00–19:00, and `workingDays: [0..6]` (all seven, so the "non-working day" branch in the classifier never fires).
 4. `classifyWorkedHoursV2` (`src/util/classify-worked-hours-v2.util.ts`) — walks the interval in **15-minute ticks**, resolving each tick's Bogota date/weekday/hour through `src/util/bogota-time.util.ts` (one module-level `Intl.DateTimeFormat`; also exports `BOGOTA_UTC_OFFSET`, `bogotaDayString`, `bogotaDayStart`). This is what makes overnight and multi-day shifts classify correctly; it is why timestamps must be passed as real `Date`s and not local-time hour numbers. `maxOrdinaryHoursPerShift` is consumed across the whole range, so everything past hour 7 of a shift is overtime regardless of calendar day.
 5. `getHolidaysInRange` (`src/util/get-holidays-in-range.util.ts`) — Colombian holidays come first from the committed list `src/data/co-holidays.data.ts` (2025–2027, downloaded from Nager.Date); only a year missing there triggers a `fetch` to `date.nager.at`, with a 3 s timeout. **Add the next year to that file before it starts** so hour creation never depends on the external API.
@@ -70,27 +73,29 @@ Editing an hour clears approval (`approved`, `approvedBy`, `approvedAt`, `observ
 
 ### The transport allowance is not part of an `Hour`
 
-`auxiliaryTrasport` is owed **once per employee per Bogota calendar day, across events**. It lives in `src/util/transport-allowance.util.ts` (pure, no Mongo): `coveredBogotaDays`, `resolveDayOwnership` (a shared day belongs to the event holding the employee's earliest record that day), `computeEmployeeAllowance` → `{ transportDays, transportAllowance, legacyDays }`. A day whose records already carry an embedded `auxiliaryTrasport > 0` (pre-change data) pays nothing more and counts as `legacyDays`. `hour.service.ts` applies it in `attachTransportAllowance` / `getEventTransportAllowance`, and `getTotalsByEvent` folds it into `totalHourCost`. `npm run normalize-aux` (`src/commands/normalize-transport-allowance.ts`) strips the embedded allowance from events that are not `completed`; dry run by default, `-- --apply` writes and leaves a JSON backup in the cwd.
+`auxiliaryTrasport` is owed **once per employee per Bogota calendar day, across events**. It lives in `src/util/transport-allowance.util.ts` (pure, no Mongo): `coveredBogotaDays`, `resolveDayOwnership` (a shared day belongs to the event holding the employee's earliest record that day), `computeEmployeeAllowance` → `{ transportDays, transportAllowance, legacyDays }`. A day whose records already carry an embedded `auxiliaryTrasport > 0` (pre-change data) pays nothing more and counts as `legacyDays`. `hour.service.ts` applies it in `attachTransportAllowance` / `getEventTransportAllowance`, both through `computeEventAllowances`, which loads the cross-event records of **all** the event's employees in one `$in` query (the union of days is a harmless superset: `computeEmployeeAllowance` only pays the days this event has). `getTotalsByEvent` folds it into `totalHourCost`, reusing the `Hour` rows it already read. `npm run normalize-aux` (`src/commands/normalize-transport-allowance.ts`) strips the embedded allowance from events that are not `completed`; dry run by default, `-- --apply` writes and leaves a JSON backup in the cwd.
 
 ## Event data model
 
 `Event` is a thin header (customer, owner, description, location, nit, date, time, `status`: `inQuote | approved | pending | completed`). Everything else hangs off `eventId` in sibling collections:
 
-- **`EventDetail`** — one document per event holding embedded `section[] → items[]` (the quote line items, with `rentalPrice` vs `costPrice` and `owner: Propio | Tercero`). `getEventDetailByEventId` **auto-creates and saves** a seeded default (Spanish "Logistica" and "Administración, Imprevistos y Utilidad" sections) when none exists — so `GET /event-detail/:eventId` has a write side effect. Item edits use positional/`arrayFilters` updates, not read-modify-write.
+- **`EventDetail`** — one document per event holding embedded `section[] → items[]` (the quote line items, with `rentalPrice` vs `costPrice` and `owner: Propio | Tercero`). `getEventDetailByEventId` is an atomic upsert (`$setOnInsert` of the seeded "Logistica" and "Administración, Imprevistos y Utilidad" sections), so `GET /event-detail/:eventId` still creates the document on first read, but idempotently; `eventId` is a unique index. Item edits use positional/`arrayFilters` updates, not read-modify-write. `addSection` / `addItemToSection` return `null` (→ 404) when the target does not exist instead of reporting success.
 - **`Hour`**, **`EmployeeService`**, **`Bill`** — per-event cost rows.
 - **`EventEmployee`** — assignment join table. Deleting an assignment also deletes that employee's `Hour` records for the event.
 - **`CustomerQuote`** — an immutable snapshot of totals + the whole `EventDetail` at one moment, with `utility = totalRentalPrice - totalHourCost - totalBillValue`.
-- **`EventBilling`** — an immutable settlement snapshot. `setEventBilling` (exposed as a **GET** that writes) deletes the prior snapshot and rebuilds it from `getEmployeeWithRecords`, a `$unionWith` aggregation that merges employees who have hours with employees who only have services, then totals both per employee.
+- **`EventBilling`** — an immutable settlement snapshot, one per event (`event._id` unique). `setEventBilling` (exposed as a **GET** that writes) rebuilds it from `getEmployeeWithRecords` and stores it with a single `findOneAndReplace(..., { upsert: true })`, so a failure can no longer leave the event without a snapshot. `getEmployeeWithRecords` runs two grouped aggregations (hours per employee, services per employee) and merges them in memory; `grandTotal = totalHours + totalServices + transportAllowance`.
 - **`PaymentReceipt`** — one per `(eventId, employeeId)`, Supabase Storage metadata of the transfer receipt, joined in JS by both billing reads so it survives a re-settlement.
 
 `getTotalsByEvent` is the live (non-snapshot) rollup: rental/cost from `EventDetail` items, `value` from `Bill`, `total` from `Hour` plus the transport allowance.
 
-**Cascading deletes are manual.** `deleteEventById` in `event.controller.ts` sequentially deletes the event, hours, detail, customer quotes, employee services and payment receipts — no transaction, no Mongoose hooks. `EventBilling` and `EventEmployee` are not cleaned up. Any new collection keyed by `eventId` has to be added to that controller by hand.
+**Cascading deletes go through `event-cascade.service.ts`.** `deleteEventCascade` deletes the event and every model listed in `EVENT_CHILD_MODELS` (plus `EventBilling` by `event._id`) inside `session.withTransaction`, falling back to sequential deletes when the server is a standalone without replica set; Storage objects of payment receipts are removed afterwards, best effort. **A new collection keyed by `eventId` only needs a line in `EVENT_CHILD_MODELS`.**
 
-**Aggregations hard-code collection names.** `$lookup`/`$unionWith` stages reference `"events"`, `"hours"`, `"employeeservices"`, `"eventemployees"` as literals, so renaming a Mongoose model silently breaks dashboard and billing queries.
+**Collection names come from the models.** `$lookup` stages use `COLL.*` from `src/shared/collections.ts` (`Model.collection.name`), never string literals — a wrong literal does not fail, it returns empty.
+
+**Indexes** are declared on each schema (`schema.index(...)`) and built by Mongoose on startup: `Hour` `{eventId, employeeId}`, `{employeeId, startTime}`, `{date}`; `Event` `{status, date}`, `{date}`; `Bill`, `EmployeeService`, `CustomerQuote` by `eventId`; unique `EventDetail.eventId`, `EventBilling.event._id`, `EventEmployee {eventId, employeeId}`, `PaymentReceipt {eventId, employeeId}`; `Employee.cc` (non-unique: the data already holds duplicate cédulas). Every schema has `timestamps: true`. Run `npm run find-duplicates` before making any other index unique.
 
 ## Other gotchas
 
 - **`cc` type mismatch.** `Employee.cc` is a `Number`; `Hour.cc` and `EmployeeService.cc` are `String`. `getEmployeeEventsByCc` coerces with `Number(cc)` before matching employees.
-- **Only one index exists** (`PaymentReceipt` `{eventId, employeeId}` unique). Every other query is a collection scan; adding indexes is planned work.
+- **Reads are `.lean()`** unless the caller needs a Mongoose document (saves, `toObject()`). List endpoints and lookups return plain objects; `getAllCustomerQuotes` also drops the embedded `detail` snapshot (`.select('-detail')`) because the list never shows it.
 - **Language.** Domain vocabulary, inline comments, and all client-facing messages are Spanish; identifiers are English (with Spanish abbreviations like `hrsExtDomNoc`). Follow the surrounding file.

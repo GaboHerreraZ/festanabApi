@@ -1,4 +1,4 @@
-import mongoose from 'mongoose';
+import mongoose, { FilterQuery } from 'mongoose';
 import { EventDetail } from '../model/event-detail.model';
 import { IEvent, Event } from '../model/event.model';
 import { Bill } from '../model/bill.model';
@@ -12,7 +12,7 @@ const getEventId = async (eventId: string) => {
 };
 
 const getAllEvent = async (status?: string, search?: string) => {
-    const query: any = {};
+    const query: FilterQuery<IEvent> = {};
 
     if (status) query.status = status;
 
@@ -21,7 +21,7 @@ const getAllEvent = async (status?: string, search?: string) => {
         query.$or = [{ owner: regex }, { description: regex }];
     }
 
-    return await Event.find(query).sort({ date: -1 });
+    return await Event.find(query).sort({ date: -1 }).lean();
 };
 
 const deleteEvent = async (eventId: string) => {
@@ -60,52 +60,35 @@ const updateEventStatus = async (eventId: string, status: string) => {
 };
 
 const getTotalsByEvent = async (eventId: string) => {
-    const event = await Event.findById(eventId).lean();
+    const id = new mongoose.Types.ObjectId(eventId);
 
-    const detailTotals = await EventDetail.aggregate([
-        { $match: { eventId: new mongoose.Types.ObjectId(eventId) } },
-        { $unwind: '$section' },
-        { $unwind: '$section.items' },
-        {
-            $group: {
-                _id: null,
-                totalRentalPrice: { $sum: '$section.items.rentalPrice' },
-                totalCostPrice: { $sum: '$section.items.costPrice' }
+    const [event, detailTotals, billTotals, eventHours] = await Promise.all([
+        Event.findById(eventId).lean(),
+        EventDetail.aggregate<{ totalRentalPrice: number; totalCostPrice: number }>([
+            { $match: { eventId: id } },
+            { $unwind: '$section' },
+            { $unwind: '$section.items' },
+            {
+                $group: {
+                    _id: null,
+                    totalRentalPrice: { $sum: '$section.items.rentalPrice' },
+                    totalCostPrice: { $sum: '$section.items.costPrice' }
+                }
             }
-        }
+        ]),
+        Bill.aggregate<{ totalValue: number }>([{ $match: { eventId: id } }, { $group: { _id: null, totalValue: { $sum: '$value' } } }]),
+        Hour.find({ eventId: id }).lean()
     ]);
 
     const rentalPrice = detailTotals[0]?.totalRentalPrice || 0;
     const costPrice = detailTotals[0]?.totalCostPrice || 0;
-
-    const billTotals = await Bill.aggregate([
-        { $match: { eventId: new mongoose.Types.ObjectId(eventId) } },
-        {
-            $group: {
-                _id: null,
-                totalValue: { $sum: '$value' }
-            }
-        }
-    ]);
-
     const billValue = billTotals[0]?.totalValue || 0;
-
-    const hourTotals = await Hour.aggregate([
-        { $match: { eventId: new mongoose.Types.ObjectId(eventId) } },
-        {
-            $group: {
-                _id: null,
-                totalHoursValue: { $sum: '$total' }
-            }
-        }
-    ]);
-
-    const totalHours = hourTotals[0]?.totalHoursValue || 0;
+    const totalHours = eventHours.reduce((sum, hour) => sum + (hour.total || 0), 0);
 
     // `total` on an Hour is worked hours only now, so the allowance has to be added
     // back here or the event would under-report what the staff costs and the utility
-    // shown on the event detail screen would jump.
-    const transportAllowance = await getEventTransportAllowance(eventId);
+    // shown on the event detail screen would jump. The hours just read are reused.
+    const transportAllowance = await getEventTransportAllowance(eventId, eventHours);
 
     return {
         ...event,
@@ -117,13 +100,14 @@ const getTotalsByEvent = async (eventId: string) => {
     };
 };
 
-const createCustomerQuotes = async (data: any) => {
+const createCustomerQuotes = async (data: Record<string, unknown>) => {
     const newEventTotals = new CustomerQuote(data);
     return await newEventTotals.save();
 };
 
+/** List view: the embedded EventDetail snapshot is the bulk of each document and the list never shows it. */
 const getAllCustomerQuotes = async (eventId: string) => {
-    return await CustomerQuote.find({ eventId }).sort({ createdAt: -1 });
+    return await CustomerQuote.find({ eventId }).select('-detail').sort({ createdAt: -1 }).lean();
 };
 
 const deleteCustomerQuote = async (quoteId: string) => {
@@ -131,7 +115,7 @@ const deleteCustomerQuote = async (quoteId: string) => {
 };
 
 const getCustomerQuoteById = async (quoteId: string) => {
-    return await CustomerQuote.findById(quoteId);
+    return await CustomerQuote.findById(quoteId).lean();
 };
 
 const deleteCustomerQuoteByEventId = async (eventId: string) => {

@@ -1,6 +1,7 @@
 import { NextFunction, Request, Response } from 'express';
 import { addItemToSection, addSection, checkSectionExists, deleteItemFromSection, editItemInSection, getEventDetailByEventId, editSectionDescription, updateAiuSection, deleteSection } from '../service/event-detail.service';
 import mongoose from 'mongoose';
+import { notFound } from '../../../shared/http/http-error';
 
 const deleteSectionFromEvent = async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -29,9 +30,10 @@ const getEventDetail = async (req: Request, res: Response, next: NextFunction) =
 
 const updateAiuEventSection = async (req: Request, res: Response, next: NextFunction) => {
     try {
-        const { sectionId, items } = req.body;
+        const { sectionId, items, eventId } = req.body;
 
-        await updateAiuSection(sectionId, items);
+        const updated = await updateAiuSection(sectionId, items, eventId);
+        if (!updated) throw notFound('Sección no encontrada');
 
         res.status(201).json({ data: true });
     } catch (error) {
@@ -51,9 +53,10 @@ const createSection = async (req: Request, res: Response, next: NextFunction) =>
             return;
         }
 
-        const updatedEvent = await addSection(eventId, name);
+        const section = await addSection(eventId, name);
+        if (!section) throw notFound('El evento no tiene detalle de cotización');
 
-        res.status(201).json({ data: updatedEvent });
+        res.status(201).json({ data: section });
     } catch (error) {
         next(error);
     }
@@ -87,11 +90,9 @@ const upsertItem = async (req: Request, res: Response, next: NextFunction) => {
             done
         };
 
-        if (_id && _id.trim() !== '') {
-            await editItemInSection(eventId, sectionId, _id, { ...item });
-        } else {
-            await addItemToSection(eventId, sectionId, { ...item });
-        }
+        const isEdit = typeof _id === 'string' && _id.trim() !== '';
+        const result = isEdit ? await editItemInSection(eventId, sectionId, _id, { ...item }) : await addItemToSection(eventId, sectionId, { ...item });
+        if (!result) throw notFound(isEdit ? 'Ítem no encontrado' : 'Sección no encontrada');
 
         res.status(200).json({ data: item });
     } catch (error) {

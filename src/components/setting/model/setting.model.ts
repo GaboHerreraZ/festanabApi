@@ -11,15 +11,18 @@ export interface ISetting extends Document {
     auxiliaryTrasport: number; // Auxilio de Transporte
 }
 
-const SettingSchema: Schema<ISetting> = new Schema({
-    daytimeOvertimeHour: { type: Number, required: true, default: 0 },
-    regularNighttimeHour: { type: Number, required: true, default: 0 },
-    nighttimeOvertimeHour: { type: Number, required: true, default: 0 },
-    sundayAndHolidayHour: { type: Number, required: true, default: 0 },
-    daytimeOvertimeSundayHoliday: { type: Number, required: true, default: 0 },
-    nighttimeOvertimeSundayHoliday: { type: Number, required: true, default: 0 },
-    nightWorkSundayHoliday: { type: Number, required: true, default: 0 },
-    auxiliaryTrasport: { type: Number, required: true, default: 0 }
-});
+const SettingSchema: Schema<ISetting> = new Schema(
+    {
+        daytimeOvertimeHour: { type: Number, required: true, default: 0 },
+        regularNighttimeHour: { type: Number, required: true, default: 0 },
+        nighttimeOvertimeHour: { type: Number, required: true, default: 0 },
+        sundayAndHolidayHour: { type: Number, required: true, default: 0 },
+        daytimeOvertimeSundayHoliday: { type: Number, required: true, default: 0 },
+        nighttimeOvertimeSundayHoliday: { type: Number, required: true, default: 0 },
+        nightWorkSundayHoliday: { type: Number, required: true, default: 0 },
+        auxiliaryTrasport: { type: Number, required: true, default: 0 }
+    },
+    { timestamps: true }
+);
 
 export const Setting = mongoose.model<ISetting>('Setting', SettingSchema);

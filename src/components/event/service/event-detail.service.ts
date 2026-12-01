@@ -2,120 +2,48 @@ import mongoose from 'mongoose';
 import { EventDetail, IEventDetail } from '../model/event-detail.model';
 import { exactRegex } from '../../../util/escape-regex.util';
 
-const getEventDetailByEventId = async (eventId: string) => {
-    let eventDetail = await EventDetail.findOne({ eventId });
+const LOGISTICS_ITEMS = ['Transporte', 'Materiales', 'Alimentación', 'Mano de obra', 'Diseño', 'Bono'];
+const AIU_ITEMS = ['Utilidad', 'Administración', 'Imprevistos', 'Contabilidad', 'Gestión'];
 
-    if (!eventDetail) {
-        eventDetail = new EventDetail({
-            eventId,
-            section: [
-                {
-                    _id: new mongoose.Types.ObjectId(),
-                    name: 'Logistica',
-                    type: 'admin',
-                    items: [
-                        {
-                            _id: new mongoose.Types.ObjectId(),
-                            name: 'Transporte',
-                            rentalPrice: 0,
-                            costPrice: 0,
-                            owner: 'Propio'
-                        },
-                        {
-                            _id: new mongoose.Types.ObjectId(),
-                            name: 'Materiales',
-                            rentalPrice: 0,
-                            costPrice: 0,
-                            owner: 'Propio'
-                        },
-                        {
-                            _id: new mongoose.Types.ObjectId(),
-                            name: 'Alimentación',
-                            rentalPrice: 0,
-                            costPrice: 0,
-                            owner: 'Propio'
-                        },
-                        {
-                            _id: new mongoose.Types.ObjectId(),
-                            name: 'Mano de obra',
-                            rentalPrice: 0,
-                            costPrice: 0,
-                            owner: 'Propio'
-                        },
-                        {
-                            _id: new mongoose.Types.ObjectId(),
-                            name: 'Diseño',
-                            rentalPrice: 0,
-                            costPrice: 0,
-                            owner: 'Propio'
-                        },
-                        {
-                            _id: new mongoose.Types.ObjectId(),
-                            name: 'Bono',
-                            rentalPrice: 0,
-                            costPrice: 0,
-                            owner: 'Propio'
-                        }
-                    ]
-                },
-                {
-                    _id: new mongoose.Types.ObjectId(),
-                    name: 'Administración , Imprevistos y Utilidad',
-                    type: 'admin',
-                    items: [
-                        {
-                            _id: new mongoose.Types.ObjectId(),
-                            name: 'Utilidad',
-                            quantity: 1,
-                            rentalPrice: 0,
-                            costPrice: 0,
-                            owner: 'Propio',
-                            disabled: false
-                        },
-                        {
-                            _id: new mongoose.Types.ObjectId(),
-                            name: 'Administración',
-                            quantity: 1,
-                            rentalPrice: 0,
-                            costPrice: 0,
-                            owner: 'Propio',
-                            disabled: false
-                        },
-                        {
-                            _id: new mongoose.Types.ObjectId(),
-                            name: 'Imprevistos',
-                            quantity: 1,
-                            rentalPrice: 0,
-                            costPrice: 0,
-                            owner: 'Propio',
-                            disabled: false
-                        },
-                        {
-                            _id: new mongoose.Types.ObjectId(),
-                            name: 'Contabilidad',
-                            quantity: 1,
-                            rentalPrice: 0,
-                            costPrice: 0,
-                            owner: 'Propio',
-                            disabled: false
-                        },
-                        {
-                            _id: new mongoose.Types.ObjectId(),
-                            name: 'Gestión',
-                            quantity: 1,
-                            rentalPrice: 0,
-                            costPrice: 0,
-                            owner: 'Propio',
-                            disabled: false
-                        }
-                    ]
-                }
-            ]
-        });
-        await eventDetail.save();
+const seedItem = (name: string) => ({
+    _id: new mongoose.Types.ObjectId(),
+    name,
+    description: '',
+    quantity: 1,
+    rentalPrice: 0,
+    costPrice: 0,
+    done: false,
+    disabled: false,
+    owner: 'Propio' as const
+});
+
+/** Secciones con las que nace el detalle de cotización de todo evento. */
+const buildDefaultSections = () => [
+    {
+        _id: new mongoose.Types.ObjectId(),
+        name: 'Logistica',
+        description: '',
+        type: 'admin' as const,
+        items: LOGISTICS_ITEMS.map(seedItem)
+    },
+    {
+        _id: new mongoose.Types.ObjectId(),
+        name: 'Administración , Imprevistos y Utilidad',
+        description: '',
+        type: 'admin' as const,
+        items: AIU_ITEMS.map(seedItem)
     }
+];
 
-    return eventDetail;
+/**
+ * Detalle de un evento, creado con las secciones por defecto si no existe. Un solo
+ * upsert atómico: dos cargas simultáneas de la pantalla ya no pueden crear dos
+ * detalles para el mismo evento (y el índice unique de eventId lo garantiza).
+ */
+const getEventDetailByEventId = async (eventId: string) => {
+    const now = new Date();
+    // timestamps: false — si no, cada lectura escribiría updatedAt. Las fechas van solo en el insert.
+    return await EventDetail.findOneAndUpdate({ eventId }, { $setOnInsert: { section: buildDefaultSections(), createdAt: now, updatedAt: now } }, { upsert: true, new: true, timestamps: false }).lean();
 };
 
 const addNewEventDetail = async (event: IEventDetail) => {
@@ -133,9 +61,10 @@ const addSection = async (eventId: string, sectionName: string) => {
         items: []
     };
 
-    await EventDetail.findOneAndUpdate({ eventId }, { $push: { section: newSection } });
+    const updated = await EventDetail.findOneAndUpdate({ eventId }, { $push: { section: newSection } });
 
-    return newSection;
+    // null = el evento no tiene detalle; antes se respondía éxito sin haber escrito nada.
+    return updated ? newSection : null;
 };
 
 const deleteSection = async (eventId: string, sectionId: string) => {
@@ -196,7 +125,7 @@ const addItemToSection = async (
         done?: boolean;
     }
 ) => {
-    await EventDetail.findOneAndUpdate(
+    const updated = await EventDetail.findOneAndUpdate(
         { eventId, 'section._id': new mongoose.Types.ObjectId(sectionId) },
         {
             $push: {
@@ -207,7 +136,7 @@ const addItemToSection = async (
         }
     );
 
-    return item;
+    return updated ? item : null;
 };
 
 const editItemInSection = async (
@@ -267,10 +196,12 @@ const deleteItemFromSection = async (eventId: string, sectionId: string, itemId:
     return eventDetail;
 };
 
-const updateAiuSection = async (sectionId: string, items: any[]) => {
-    const eventDetail = await EventDetail.findOneAndUpdate({ 'section._id': new mongoose.Types.ObjectId(sectionId) }, { $set: { 'section.$.items': items } }, { new: true });
+/** `eventId` acota la búsqueda al evento; sin él se confía solo en el _id de la sección. */
+const updateAiuSection = async (sectionId: string, items: unknown[], eventId?: string) => {
+    const filter: Record<string, unknown> = { 'section._id': new mongoose.Types.ObjectId(sectionId) };
+    if (eventId) filter.eventId = new mongoose.Types.ObjectId(eventId);
 
-    return eventDetail;
+    return await EventDetail.findOneAndUpdate(filter, { $set: { 'section.$.items': items } }, { new: true }).lean();
 };
 
 const deleteEventDetail = async (eventId: string) => {

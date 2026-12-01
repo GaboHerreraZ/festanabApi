@@ -5,11 +5,11 @@ const createEmployeeService = async (employeeService: IEmployeeService) => {
 };
 
 const updateEmployeeService = async (employeeService: IEmployeeService) => {
-    return await EmployeeService.findByIdAndUpdate(employeeService._id, employeeService, { new: true });
+    return await EmployeeService.findByIdAndUpdate(employeeService._id, employeeService, { new: true, runValidators: true });
 };
 
 const getEventEmployeeServiceById = async (eventId: string) => {
-    return await EmployeeService.find({ eventId });
+    return await EmployeeService.find({ eventId }).lean();
 };
 
 const deleteEmployeeService = async (employeeServiceId: string) => {

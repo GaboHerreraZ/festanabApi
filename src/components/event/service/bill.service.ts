@@ -6,11 +6,11 @@ const createBill = async (data: IBill) => {
 };
 
 const getBillsByEventId = async (eventId: string) => {
-    return await Bill.find({ eventId });
+    return await Bill.find({ eventId }).lean();
 };
 
 const updateBill = async (billId: string, updates: Partial<IBill>) => {
-    return await Bill.findByIdAndUpdate(billId, updates, { new: true });
+    return await Bill.findByIdAndUpdate(billId, updates, { new: true, runValidators: true });
 };
 
 const deleteBill = async (billId: string) => {

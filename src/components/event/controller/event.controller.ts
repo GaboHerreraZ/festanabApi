@@ -1,28 +1,14 @@
 import { NextFunction, Response, Request } from 'express';
-import {
-    addNewEvent,
-    getAllEvent,
-    updateEvent,
-    updateEventStatus,
-    getEventId,
-    getTotalsByEvent,
-    createCustomerQuotes,
-    getAllCustomerQuotes,
-    deleteCustomerQuote,
-    getCustomerQuoteById,
-    deleteEvent,
-    deleteCustomerQuoteByEventId
-} from '../service/event.service';
+import { addNewEvent, getAllEvent, updateEvent, updateEventStatus, getEventId, getTotalsByEvent, createCustomerQuotes, getAllCustomerQuotes, deleteCustomerQuote, getCustomerQuoteById } from '../service/event.service';
 import { IEvent } from '../model/event.model';
-import { addNewEventDetail, deleteEventDetail, getEventDetailByEventId } from '../service/event-detail.service';
+import { addNewEventDetail, getEventDetailByEventId } from '../service/event-detail.service';
 import { IEventDetail } from '../model/event-detail.model';
 import mongoose, { Types } from 'mongoose';
-import { deleteHourByEventId, getEmployeeWithRecords } from '../service/hour.service';
-import { deleteEmployeeServiceByEventId } from '../service/employee-service.service';
-import { createEventBilling, deleteEventBillingByEventId, getEventBillingById, getEventBillingByEmployee } from '../service/event-billing.service';
+import { getEmployeeWithRecords } from '../service/hour.service';
+import { replaceEventBilling, getEventBillingById, getEventBillingByEmployee } from '../service/event-billing.service';
 import { IEventBilling } from '../model/event-billing.model';
-import { deletePaymentReceiptsByEventId, getPaymentReceiptsByEventId } from '../service/payment-receipt.service';
-import { removeReceiptObjects } from '../service/payment-receipt-storage.service';
+import { deleteEventCascade } from '../service/event-cascade.service';
+import { notFound } from '../../../shared/http/http-error';
 
 const getEventById = async (_: Request, res: Response, next: NextFunction) => {
     try {
@@ -54,27 +40,9 @@ const getEvents = async (req: Request, res: Response, next: NextFunction) => {
 const deleteEventById = async (_: Request, res: Response, next: NextFunction) => {
     try {
         const { id } = _.params;
-        await deleteEvent(id);
 
-        await deleteHourByEventId(id);
-
-        await deleteEventDetail(id);
-
-        await deleteCustomerQuoteByEventId(id);
-
-        await deleteEmployeeServiceByEventId(id);
-
-        const receipts = await getPaymentReceiptsByEventId(id);
-
-        if (receipts.length) {
-            try {
-                await removeReceiptObjects(receipts.map((receipt) => receipt.path));
-            } catch (error) {
-                console.error('No se pudieron borrar los comprobantes:', error);
-            }
-
-            await deletePaymentReceiptsByEventId(id);
-        }
+        const deleted = await deleteEventCascade(id);
+        if (!deleted) throw notFound('Evento no encontrado');
 
         res.status(204).send();
     } catch (error) {
@@ -267,19 +235,11 @@ const setEventBilling = async (req: Request, res: Response, next: NextFunction) 
         const { id } = req.params;
 
         const event = await getEventId(id);
+        if (!event) throw notFound('Evento no encontrado');
 
         const billing = await getEmployeeWithRecords(id);
 
-        const settle = {
-            event: {
-                ...event,
-                billing
-            }
-        };
-
-        await deleteEventBillingByEventId(id);
-
-        await createEventBilling(settle as any as IEventBilling);
+        await replaceEventBilling(id, { event: { ...event, billing } } as unknown as IEventBilling);
 
         res.status(201).json({ data: billing });
     } catch (error) {

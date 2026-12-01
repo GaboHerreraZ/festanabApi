@@ -1,7 +1,7 @@
 import { Employee, IEmployee } from '../model/employee.model';
 
 const getAllEmployees = async () => {
-    return await Employee.find();
+    return await Employee.find().lean();
 };
 
 const addNewEmployee = async (name: string, cc: number, hourPrice: number) => {
