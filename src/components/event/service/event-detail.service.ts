@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import { EventDetail, IEventDetail } from "../model/event-detail.model";
+import { exactRegex } from "../../../util/escape-regex.util";
 
 const getEventDetailByEventId = async (eventId: string) => {
   let eventDetail = await EventDetail.findOne({ eventId });
@@ -180,10 +181,7 @@ const checkSectionExists = async (eventId: string, name: string) => {
     { $unwind: "$section" },
     {
       $match: {
-        "section.name": {
-          $regex: `^${name.trim()}$`,
-          $options: "i",
-        },
+        "section.name": { $regex: exactRegex(name) },
       },
     },
     { $limit: 1 },

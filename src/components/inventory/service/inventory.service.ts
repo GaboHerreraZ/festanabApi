@@ -1,4 +1,5 @@
 import { IProduct, Product } from "../model/inventory.model";
+import { containsRegex } from "../../../util/escape-regex.util";
 
 const getAllInventory = async () => {
   return await Product.find();
@@ -22,8 +23,7 @@ const updateInventoryItem = async (product: IProduct) => {
 };
 
 const findProductsByName = async (query: string) => {
-  const regex = new RegExp(query, "i");
-  return await Product.find({ name: { $regex: regex } })
+  return await Product.find({ name: { $regex: containsRegex(query) } })
     .lean()
     .exec();
 };

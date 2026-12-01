@@ -146,10 +146,17 @@ const setApprovalHour = async (
       return;
     }
 
+    if (!req.user) {
+      res.status(401).json({
+        error: { message: "Se requiere un usuario autenticado", details: null },
+      });
+      return;
+    }
+
     const hour = await setHourApproval(
       id,
       approved,
-      req.user?.id,
+      req.user.id,
       observations ?? null
     );
 

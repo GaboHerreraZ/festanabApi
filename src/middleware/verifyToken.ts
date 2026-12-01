@@ -1,9 +1,14 @@
 import { NextFunction, Request, Response } from "express";
+import { User } from "@supabase/supabase-js";
 import { supabase } from "../config/supabase";
 
 export interface AuthenticatedRequest extends Request {
-  user?: any;
+  user?: User;
 }
+
+const unauthorized = (res: Response, message: string) => {
+  res.status(401).json({ error: { message, details: null } });
+};
 
 export const verifyToken = async (
   req: AuthenticatedRequest,
@@ -12,16 +17,14 @@ export const verifyToken = async (
 ) => {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith("Bearer ")) {
-    res
-      .status(401)
-      .json({ error: "Token no proporcionado o formato incorrecto" });
+    unauthorized(res, "Token no proporcionado o formato incorrecto");
     return;
   }
 
-  const token = authHeader.split(" ")[1];
+  const token = authHeader.slice("Bearer ".length).trim();
 
   if (!token) {
-    res.status(401).json({ message: "Token is required" });
+    unauthorized(res, "Token no proporcionado o formato incorrecto");
     return;
   }
 
@@ -29,17 +32,14 @@ export const verifyToken = async (
     const { data, error } = await supabase.auth.getUser(token);
 
     if (error || !data.user) {
-      res.status(401).json({ message: "Invalid token", error });
+      // No se reenvía el objeto de error de Supabase: expone detalles internos.
+      unauthorized(res, "Token inválido o expirado");
       return;
     }
 
     req.user = data.user;
-
     next();
-    return;
   } catch (err) {
-    console.error("Error validating token:", err);
     next(err);
-    res.status(500).json({ message: "Internal server error" });
   }
 };

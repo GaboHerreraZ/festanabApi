@@ -1,4 +1,5 @@
 import { Customer, ICustomer } from "../model/customer.model";
+import { containsRegex } from "../../../util/escape-regex.util";
 
 const getAllCustomers = async () => {
   return await Customer.find();
@@ -17,8 +18,7 @@ const updateCustomer = async (customer: ICustomer) => {
 };
 
 const findCustomerByName = async (query: string) => {
-  const regex = new RegExp(query, "i");
-  return await Customer.find({ name: { $regex: regex } })
+  return await Customer.find({ name: { $regex: containsRegex(query) } })
     .lean()
     .exec();
 };

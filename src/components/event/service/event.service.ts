@@ -5,6 +5,7 @@ import { Bill } from "../model/bill.model";
 import { Hour } from "../model/hour.model";
 import { CustomerQuote, ICustomerQuote } from "../model/customer-quote.model";
 import { getEventTransportAllowance } from "./hour.service";
+import { containsRegex } from "../../../util/escape-regex.util";
 
 const getEventId = async (eventId: string) => {
   return await Event.findById(eventId).lean();
@@ -16,7 +17,7 @@ const getAllEvent = async (status?: string, search?: string) => {
   if (status) query.status = status;
 
   if (search) {
-    const regex = new RegExp(search, "i");
+    const regex = containsRegex(search);
     query.$or = [{ owner: regex }, { description: regex }];
   }
 
