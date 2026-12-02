@@ -1,5 +1,5 @@
 import { HourBreakdown } from '../shared/models/hour-break-down.model';
-import { BOGOTA_TZ, DAY_MS, HOUR_MS, bogotaDayString, bogotaParts } from './bogota-time.util';
+import { BOGOTA_TZ, DAY_MS, HOUR_MS, bogotaDayStart, bogotaDayString, bogotaParts } from './bogota-time.util';
 
 export { BOGOTA_TZ, bogotaDayString };
 
@@ -99,4 +99,42 @@ export const collectDateStringsBogota = (startTime: Date, endTime: Date): string
     }
 
     return dates;
+};
+
+export interface TimeRange {
+    startTime: Date;
+    endTime: Date;
+}
+
+/**
+ * Corta un rango en la medianoche de Bogotá: un tramo por día calendario que toca.
+ *
+ * Un turno que cruza la medianoche se guarda como un registro por día, no como uno
+ * solo. Eso hace que el presupuesto de horas ordinarias se consuma **por día**
+ * —como manda la jornada laboral— en vez de por turno, y que la tabla de horas se
+ * lea por día.
+ *
+ * Los tramos se tocan en el instante exacto del corte, lo que no cuenta como
+ * solapamiento: `findOverlappingHour` compara con `$gt`/`$lt` estrictos.
+ */
+export const splitByBogotaDay = (startTime: Date, endTime: Date): TimeRange[] => {
+    const startMs = startTime.getTime();
+    const endMs = endTime.getTime();
+
+    if (isNaN(startMs) || isNaN(endMs) || endMs <= startMs) return [];
+
+    const days = collectDateStringsBogota(startTime, endTime);
+    if (days.length <= 1) return [{ startTime, endTime }];
+
+    const segments: TimeRange[] = [];
+
+    for (const day of days) {
+        const dayStartMs = bogotaDayStart(day).getTime();
+        const from = Math.max(startMs, dayStartMs);
+        const to = Math.min(endMs, dayStartMs + DAY_MS);
+
+        if (to > from) segments.push({ startTime: new Date(from), endTime: new Date(to) });
+    }
+
+    return segments;
 };

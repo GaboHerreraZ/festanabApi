@@ -29,6 +29,16 @@ export interface RatedHourFields {
 }
 
 /**
+ * Horas ordinarias que un registro ya valorado consumió del presupuesto del turno:
+ * los cuatro cubos que el clasificador llena mientras queda presupuesto. Los cubos
+ * `*Ext*` son recargos y no gastan nada.
+ *
+ * Lo usa `priceHourByDay` para repartir UN solo presupuesto entre los tramos de un
+ * turno partido por día, de modo que partir no cambie en qué cubo cae cada hora.
+ */
+export const ordinaryHoursUsed = (rated: Pick<RatedHourFields, 'hrsOrd' | 'hrsNoc' | 'hrsDomDia' | 'hrsDomNoc'>): number => rated.hrsOrd + rated.hrsNoc + rated.hrsDomDia + rated.hrsDomNoc;
+
+/**
  * Valora un desglose de horas: cada cubo es `horas × valorHora × multiplicador`,
  * redondeado al millar, y `total` es la suma sin redondear redondeada una vez.
  *
