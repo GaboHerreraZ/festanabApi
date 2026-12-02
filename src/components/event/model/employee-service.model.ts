@@ -9,7 +9,7 @@ export interface IEmployeeService extends Document {
     employee: string;
     quantity: number;
     cc: string;
-    observations: string;
+    observations: string | null;
     service: string;
     serviceId: mongoose.Types.ObjectId;
 }
@@ -31,7 +31,7 @@ const EmployeeServiceSchema: Schema<IEmployeeService> = new Schema(
         },
         employee: { type: String, required: true },
         cc: { type: String, required: true },
-        observations: { type: String, required: false },
+        observations: { type: String, required: false, default: null },
         quantity: { type: Number, required: true, min: 1 },
         service: { type: String, required: true },
         serviceId: {

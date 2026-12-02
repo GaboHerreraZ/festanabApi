@@ -126,7 +126,8 @@ const employeeServiceFields = z.object({
     quantity: z.coerce.number().int().min(1, 'Mínimo 1'),
     service: nonEmpty,
     serviceId: objectId,
-    observations: z.string().optional()
+    // Sin descripción el cliente manda null.
+    observations: z.string().nullable().optional()
 });
 
 export const employeeServiceBody = employeeServiceFields;
