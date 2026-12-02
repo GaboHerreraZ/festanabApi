@@ -2,6 +2,7 @@ import { PipelineStage } from 'mongoose';
 import { Event } from '../model/event.model';
 import { Hour } from '../model/hour.model';
 import { COLL } from '../../../shared/collections';
+import { BOGOTA_TZ, bogotaDayStart } from '../../../util/bogota-time.util';
 
 const MONTH_LABELS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 
@@ -28,57 +29,94 @@ const SUM_HOUR_BUCKETS = { $add: HOUR_BUCKET_FIELDS.map((field) => `$${field}`) 
 type DateRange = { start: Date; end: Date };
 type Grouped<T> = { _id: T; total: number };
 
+/** `YYYY-MM-01` de Bogotá. `month` es base cero, y 12 normaliza al enero siguiente. */
+const firstOfMonth = (year: number, month: number) => `${year + Math.floor(month / 12)}-${String((month % 12) + 1).padStart(2, '0')}-01`;
+
 const getMonthRange = (year: number, month: number): DateRange => ({
-    start: new Date(year, month, 1, 0, 0, 0, 0),
-    end: new Date(year, month + 1, 1, 0, 0, 0, 0)
+    start: bogotaDayStart(firstOfMonth(year, month)),
+    end: bogotaDayStart(firstOfMonth(year, month + 1))
 });
 
 const getYearRange = (year: number): DateRange => ({
-    start: new Date(year, 0, 1, 0, 0, 0, 0),
-    end: new Date(year + 1, 0, 1, 0, 0, 0, 0)
+    start: bogotaDayStart(firstOfMonth(year, 0)),
+    end: bogotaDayStart(firstOfMonth(year + 1, 0))
 });
+
+/**
+ * Mes del `date` de la raíz del pipeline, en hora de Bogotá.
+ *
+ * Sin `timezone` Mongo lo evalúa en UTC. Un evento guardado a medianoche de Bogotá
+ * (05:00Z) cae en el mes correcto por casualidad, pero un turno de la noche del
+ * último día del mes se iría al mes siguiente. Los límites del rango se cortan con
+ * `bogotaDayStart` por lo mismo: filtro y agrupamiento tienen que usar el mismo
+ * calendario, y ninguno de los dos puede depender de la zona horaria del host
+ * (local es UTC-5, Vercel es UTC).
+ */
+const byMonth = { $month: { date: '$date', timezone: BOGOTA_TZ } };
 
 const emptyMonthly = () => Array(12).fill(0);
 
 const matchEventsIn = ({ start, end }: DateRange): PipelineStage.Match => ({ $match: { date: { $gte: start, $lt: end } } });
 
+/** Alias del hijo recién unido; los sumandos lo referencian como `$child...`. */
+const CHILD = 'child';
+
 /**
- * Suma de rentalPrice de los ítems cotizados de los eventos del rango, agrupada
- * por `groupId` (null = un solo total). Arranca en Event, que es la colección
- * filtrable por fecha e indexada, en vez de recorrer todos los detalles.
+ * Suma de un campo de una colección hija (unida por `eventId`) de los eventos del
+ * rango, agrupada por `groupId` (null = un solo total).
+ *
+ * Arranca SIEMPRE en Event, y eso es el punto, no una optimización: la raíz del
+ * pipeline sigue siendo el evento, así que el `$date` de `byMonth` es la fecha del
+ * EVENTO y no la del documento hijo. El dinero se imputa al mes en que ocurre el
+ * evento y no al mes en que se registró el papel: un gasto pagado en diciembre para
+ * un evento de enero cuenta en enero. De paso el filtro por fecha cae sobre la única
+ * colección indexada por fecha.
+ *
+ * `unwind` abre los arreglos embebidos del hijo (las secciones e ítems del detalle)
+ * antes de sumar.
  */
-const rentalByEvents = <T>(range: DateRange, groupId: unknown) =>
+const childSumByEvents = <T>(range: DateRange, groupId: unknown, from: string, value: string, unwind: string[] = []) =>
     Event.aggregate<Grouped<T>>([
         matchEventsIn(range),
-        { $lookup: { from: COLL.eventDetails, localField: '_id', foreignField: 'eventId', as: 'detail' } },
-        { $unwind: '$detail' },
-        { $unwind: '$detail.section' },
-        { $unwind: '$detail.section.items' },
-        { $group: { _id: groupId, total: { $sum: '$detail.section.items.rentalPrice' } } }
+        { $lookup: { from, localField: '_id', foreignField: 'eventId', as: CHILD } },
+        { $unwind: `$${CHILD}` },
+        ...unwind.map((path): PipelineStage.Unwind => ({ $unwind: path })),
+        { $group: { _id: groupId, total: { $sum: value } } }
     ]);
 
-/** Suma de gastos (Bill.value) de los eventos del rango, agrupada por `groupId`. */
-const billsByEvents = <T>(range: DateRange, groupId: unknown) =>
-    Event.aggregate<Grouped<T>>([matchEventsIn(range), { $lookup: { from: COLL.bills, localField: '_id', foreignField: 'eventId', as: 'bill' } }, { $unwind: '$bill' }, { $group: { _id: groupId, total: { $sum: '$bill.value' } } }]);
+/** Ingresos: `rentalPrice` de los ítems cotizados, que ya es el total de la línea. */
+const rentalByEvents = <T>(range: DateRange, groupId: unknown) => childSumByEvents<T>(range, groupId, COLL.eventDetails, `$${CHILD}.section.items.rentalPrice`, [`$${CHILD}.section`, `$${CHILD}.section.items`]);
+
+/** Gastos: `Bill.value`. */
+const billsByEvents = <T>(range: DateRange, groupId: unknown) => childSumByEvents<T>(range, groupId, COLL.bills, `$${CHILD}.value`);
+
+/** Costo de horas: `Hour.total`, imputado al mes del evento y no al de `hour.date`. */
+const hourCostByEvents = <T>(range: DateRange, groupId: unknown) => childSumByEvents<T>(range, groupId, COLL.hours, `$${CHILD}.total`);
+
+/** Servicios de empleado: `EmployeeService.total`. */
+const servicesByEvents = <T>(range: DateRange, groupId: unknown) => childSumByEvents<T>(range, groupId, COLL.employeeServices, `$${CHILD}.total`);
+
+/**
+ * Horas trabajadas en el mes calendario, por la fecha del registro.
+ *
+ * Es la única cifra que NO se imputa al mes del evento, y es deliberado: mide nómina
+ * ("cuántas horas puso el personal este mes"), no rentabilidad del evento. El dinero
+ * de esas mismas horas sí va al mes del evento, por `hourCostByEvents`, así que las
+ * dos cifras de la misma tarjeta pueden hablar de meses distintos.
+ */
+const hoursWorkedIn = ({ start, end }: DateRange) => Hour.aggregate<{ totalHours: number }>([{ $match: { date: { $gte: start, $lt: end } } }, { $group: { _id: null, totalHours: { $sum: SUM_HOUR_BUCKETS } } }]);
 
 const getCards = async (year: number, month: number) => {
     const range = getMonthRange(year, month);
     const { start, end } = range;
 
-    const [statusCounts, rentalAgg, billAgg, hourAgg] = await Promise.all([
+    const [statusCounts, rentalAgg, billAgg, hourCostAgg, serviceAgg, workedAgg] = await Promise.all([
         Event.aggregate<{ _id: string; count: number }>([matchEventsIn(range), { $group: { _id: '$status', count: { $sum: 1 } } }]),
         rentalByEvents<null>(range, null),
         billsByEvents<null>(range, null),
-        Hour.aggregate<{ totalHours: number; totalHourCost: number }>([
-            { $match: { date: { $gte: start, $lt: end } } },
-            {
-                $group: {
-                    _id: null,
-                    totalHours: { $sum: SUM_HOUR_BUCKETS },
-                    totalHourCost: { $sum: '$total' }
-                }
-            }
-        ])
+        hourCostByEvents<null>(range, null),
+        servicesByEvents<null>(range, null),
+        hoursWorkedIn(range)
     ]);
 
     const statusMap: Record<string, number> = {};
@@ -90,9 +128,10 @@ const getCards = async (year: number, month: number) => {
     const totalEvents = STATUS_KEYS.reduce((acc, k) => acc + statusMap[k], 0);
     const totalRevenue = rentalAgg[0]?.total || 0;
     const totalBills = billAgg[0]?.total || 0;
-    const totalHoursWorked = Math.round((hourAgg[0]?.totalHours || 0) * 100) / 100;
-    const totalHourCost = hourAgg[0]?.totalHourCost || 0;
-    const totalCost = totalBills + totalHourCost;
+    const totalHourCost = hourCostAgg[0]?.total || 0;
+    const totalServiceCost = serviceAgg[0]?.total || 0;
+    const totalHoursWorked = Math.round((workedAgg[0]?.totalHours || 0) * 100) / 100;
+    const totalCost = totalBills + totalHourCost + totalServiceCost;
     const totalUtility = totalRevenue - totalCost;
 
     return {
@@ -117,7 +156,7 @@ const getMonthlyEvents = async (year: number) => {
         matchEventsIn(range),
         {
             $group: {
-                _id: { month: { $month: '$date' }, status: '$status' },
+                _id: { month: byMonth, status: '$status' },
                 count: { $sum: 1 }
             }
         }
@@ -145,32 +184,26 @@ const getMonthlyEvents = async (year: number) => {
 
 const getMonthlyUtility = async (year: number) => {
     const range = getYearRange(year);
-    const byMonth = { $month: '$date' };
 
-    const [rentalByMonth, billsByMonth, hoursByMonth] = await Promise.all([
+    const [rentalByMonth, billsByMonth, hourCostByMonth, servicesByMonth] = await Promise.all([
         rentalByEvents<number>(range, byMonth),
         billsByEvents<number>(range, byMonth),
-        Hour.aggregate<{ _id: number; totalHourCost: number }>([
-            { $match: { date: { $gte: range.start, $lt: range.end } } },
-            {
-                $group: {
-                    _id: byMonth,
-                    totalHourCost: { $sum: '$total' }
-                }
-            }
-        ])
+        hourCostByEvents<number>(range, byMonth),
+        servicesByEvents<number>(range, byMonth)
     ]);
 
     const revenues = emptyMonthly();
     const bills = emptyMonthly();
     const hourCosts = emptyMonthly();
+    const services = emptyMonthly();
 
     rentalByMonth.forEach((g) => (revenues[g._id - 1] = g.total || 0));
     billsByMonth.forEach((g) => (bills[g._id - 1] = g.total || 0));
-    hoursByMonth.forEach((g) => (hourCosts[g._id - 1] = g.totalHourCost || 0));
+    hourCostByMonth.forEach((g) => (hourCosts[g._id - 1] = g.total || 0));
+    servicesByMonth.forEach((g) => (services[g._id - 1] = g.total || 0));
 
-    const costs = bills.map((b, i) => b + hourCosts[i]);
-    const utilities = revenues.map((r, i) => r - costs[i]);
+    const costs = bills.map((bill, i) => bill + hourCosts[i] + services[i]);
+    const utilities = revenues.map((revenue, i) => revenue - costs[i]);
 
     return {
         labels: MONTH_LABELS,
@@ -207,7 +240,7 @@ const getMonthlyHours = async (year: number) => {
         { $match: { date: { $gte: start, $lt: end } } },
         {
             $group: {
-                _id: { $month: '$date' },
+                _id: byMonth,
                 totalHours: { $sum: SUM_HOUR_BUCKETS }
             }
         }

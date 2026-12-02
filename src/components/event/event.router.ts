@@ -10,6 +10,7 @@ import {
     classifyHoursBody,
     customerQuoteBody,
     dashboardQuery,
+    dashboardYearQuery,
     editEmployeeServiceBody,
     editHourBody,
     employeeServiceBody,
@@ -91,9 +92,9 @@ eventRouter.post('/debug-classify-hours', validate({ body: classifyHoursBody }),
 
 // ---------- Dashboard ----------
 eventRouter.get('/dashboard/cards', verifyToken, validate({ query: dashboardQuery }), dashboardCards);
-eventRouter.get('/dashboard/monthly-events', verifyToken, validate({ query: dashboardQuery }), dashboardMonthlyEvents);
-eventRouter.get('/dashboard/monthly-utility', verifyToken, validate({ query: dashboardQuery }), dashboardMonthlyUtility);
-eventRouter.get('/dashboard/monthly-hours', verifyToken, validate({ query: dashboardQuery }), dashboardMonthlyHours);
+eventRouter.get('/dashboard/monthly-events', verifyToken, validate({ query: dashboardYearQuery }), dashboardMonthlyEvents);
+eventRouter.get('/dashboard/monthly-utility', verifyToken, validate({ query: dashboardYearQuery }), dashboardMonthlyUtility);
+eventRouter.get('/dashboard/monthly-hours', verifyToken, validate({ query: dashboardYearQuery }), dashboardMonthlyHours);
 
 // ---------- Cotizaciones al cliente ----------
 eventRouter.post('/customer-quote', verifyToken, validate({ body: customerQuoteBody }), newCustomerQuote);

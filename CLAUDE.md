@@ -15,6 +15,7 @@ npm run normalize-aux    # one-off data script, see "The transport allowance" be
 npm run find-duplicates  # read-only: documents that would violate the unique indexes
 npm run list-indexes     # waits for Mongoose to build the declared indexes and lists them
 npm run compare-rollups  # read-only: canonical JSON of settlement roll-ups + totals (add --open for unsettled events) — diff it across versions
+npm run compare-dashboard -- 2026   # read-only: the four dashboard payloads of a year + per-event reconciliation — diff it across versions
 ```
 
 Node 22.12+ (`.nvmrc`, `engines.node`). There are no tests — `npm test` just exits 1. Pre-commit check is `npm run lint` + `npm run build` (`strict` + `noImplicitAny` + `noUnusedLocals` + `noUnusedParameters`).
@@ -31,7 +32,7 @@ Express + TypeScript REST API for an events/catering business: quoting events, t
 
 **Database connection.** `src/config/database.ts` caches one `mongoose.connect` promise on `global` so warm serverless invocations reuse it, uses `maxPoolSize: 10` and `bufferCommands: false`, and **throws** instead of calling `process.exit` (only `src/server.ts` and the commands exit the process). `src/app.ts` mounts an `ensureDb` middleware in front of `/api`, so no route runs a query before the connection is ready.
 
-**Routing.** `src/app.ts` mounts `src/routes.ts` at `/api`, which mounts one router per component. Full paths look like `/api/event/get-hours-by-event-id/:eventId`. Endpoint names are verb-ish kebab-case (`add-edit-event`, `delete-hour/:id`), and a single `add-edit-*` POST handles both create and update, branching on whether `_id` is present in the body. `GET /api/util/version` is a public healthcheck that does not touch Mongo. The dashboard's `month` query param is **1-12** on the wire and `dashboardQuery` converts it to the zero-based index `new Date(year, month, 1)` and `MONTH_LABELS` expect. Writes use POST: `POST /event-billing/:id` (settle) and `POST /clone-event/:eventId` keep a `GET` alias only until the deployed client uses POST — delete the alias then.
+**Routing.** `src/app.ts` mounts `src/routes.ts` at `/api`, which mounts one router per component. Full paths look like `/api/event/get-hours-by-event-id/:eventId`. Endpoint names are verb-ish kebab-case (`add-edit-event`, `delete-hour/:id`), and a single `add-edit-*` POST handles both create and update, branching on whether `_id` is present in the body. `GET /api/util/version` is a public healthcheck that does not touch Mongo. The dashboard's `month` query param is **1-12** on the wire and `dashboardQuery` converts it to the zero-based index `getMonthRange` and `MONTH_LABELS` expect; only `dashboard/cards` takes it. The three chart routes declare `dashboardYearQuery` (year only) because they are 12-month series, so the `month` the client still sends is dropped by zod instead of being validated and then ignored in the controller. Writes use POST: `POST /event-billing/:id` (settle) and `POST /clone-event/:eventId` keep a `GET` alias only until the deployed client uses POST — delete the alias then.
 
 **Component layering** — `src/components/<domain>/`:
 
@@ -93,6 +94,8 @@ Editing an hour clears approval (`approved`, `approvedBy`, `approvedAt`, `observ
 - **`PaymentReceipt`** — one per `(eventId, employeeId)`, Supabase Storage metadata of the transfer receipt, joined in JS by both billing reads so it survives a re-settlement.
 
 `getTotalsByEvent` is the live (non-snapshot) rollup: rental/cost from `EventDetail` items, `value` from `Bill`, `total` from `Hour` plus the transport allowance.
+
+**The dashboard imputes money to the month of `event.date`.** Every money pipeline in `dashboard.service.ts` goes through `childSumByEvents`, which starts on `Event` and `$lookup`s the child by `eventId`, so `$month` sees the _event's_ date and never the bill's or the hour record's: a gasto paid in December for a January event counts in January, and hours logged in October for a November event cost November. Months are cut with `bogotaDayStart` and `$month` carries `timezone: BOGOTA_TZ`, so nothing depends on the host timezone (local is UTC-5, Vercel is UTC). `getMonthlyHours` and the `totalHoursWorked` card are the one deliberate exception — they are hours _worked_ in the calendar month, a payroll figure, so they stay on `hour.date` and can legitimately disagree with the cost next to them. Monthly cost is `Bill.value + Hour.total + EmployeeService.total`, which is **not** `getTotalsByEvent`'s cost: that one adds the transport allowance (per-event, day-ownership rule) and ignores employee services. `npm run compare-dashboard -- <year>` prints both side by side with the delta.
 
 **Cascading deletes go through `event-cascade.service.ts`.** `deleteEventCascade` deletes the event and every model listed in `EVENT_CHILD_MODELS` (plus `EventBilling` by `event._id`) inside `session.withTransaction`, falling back to sequential deletes when the server is a standalone without replica set; Storage objects of payment receipts are removed afterwards, best effort. **A new collection keyed by `eventId` only needs a line in `EVENT_CHILD_MODELS`.**
 

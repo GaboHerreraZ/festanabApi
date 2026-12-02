@@ -160,7 +160,7 @@ export const dashboardQuery = z.object({
     year: z.coerce.number({ invalid_type_error: 'El año debe ser un número' }).int().min(2000, 'Año fuera de rango').max(2100, 'Año fuera de rango').optional(),
     // En la URL el mes va de 1 (enero) a 12 (diciembre), que es lo que manda el
     // cliente y lo que se espera al probar a mano. Se traduce aquí al índice base
-    // cero que usan `new Date(year, month, 1)` y MONTH_LABELS en el servicio.
+    // cero que usan `getMonthRange` y MONTH_LABELS en el servicio.
     month: z.coerce
         .number({ invalid_type_error: 'El mes debe ser un número' })
         .int()
@@ -169,6 +169,11 @@ export const dashboardQuery = z.object({
         .transform((month) => month - 1)
         .optional()
 });
+
+// Las tres gráficas son series anuales de 12 meses: `month` no las toca. Declararlo
+// así hace que zod descarte el `month` que el cliente manda igual, en vez de
+// validarlo para luego tirarlo en el controlador. `cards` sí es de un solo mes.
+export const dashboardYearQuery = dashboardQuery.pick({ year: true });
 
 export type EventBody = z.infer<typeof eventBody>;
 export type EventStatusBody = z.infer<typeof eventStatusBody>;
@@ -191,3 +196,4 @@ export type CustomerQuoteBody = z.infer<typeof customerQuoteBody>;
 export type BillingParams = z.infer<typeof billingParams>;
 export type PaymentReceiptBody = z.infer<typeof paymentReceiptBody>;
 export type DashboardQuery = z.infer<typeof dashboardQuery>;
+export type DashboardYearQuery = z.infer<typeof dashboardYearQuery>;

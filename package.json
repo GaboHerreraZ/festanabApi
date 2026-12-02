@@ -14,7 +14,8 @@
         "format:check": "prettier --check .",
         "find-duplicates": "ts-node src/commands/find-duplicates.ts",
         "list-indexes": "ts-node src/commands/list-indexes.ts",
-        "compare-rollups": "ts-node src/commands/compare-rollups.ts"
+        "compare-rollups": "ts-node src/commands/compare-rollups.ts",
+        "compare-dashboard": "ts-node src/commands/compare-dashboard.ts"
     },
     "keywords": [],
     "author": "",
